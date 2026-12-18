@@ -107,5 +107,6 @@ __pycache__/
 .modal.toml
 
 ### Local AI Context / Session Docs ###
+docs/AGENT-beyond/
 AGENTS.md
 agents.md
