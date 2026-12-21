@@ -1,0 +1,9 @@
+target-version = "py312"
+line-length = 88
+
+[lint]
+extend-select = ["I"]
+
+[format]
+quote-style = "double"
+line-ending = "lf"

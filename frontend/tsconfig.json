@@ -11,5 +11,5 @@
     "noUnusedParameters": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "tests", "*.config.ts"]
+  "include": ["src", "dev", "tests", "*.config.ts"]
 }

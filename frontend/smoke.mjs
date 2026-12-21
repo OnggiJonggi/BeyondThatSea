@@ -1,25 +1,30 @@
-// Explicitly invoked by inference/run.py --check. This test uses a real, billed GPU.
+// 실제 GPU 요금이 발생하므로 inference/run.py --check로 명시한 경우에만 실행한다.
 import assert from 'node:assert/strict'
 import { chromium } from '@playwright/test'
 
 const browser = await chromium.launch({ channel: 'chrome' })
 try {
   const page = await browser.newPage({ baseURL: 'http://127.0.0.1:8080' })
-  // Chrome DevTools may discard event-stream bodies. Observe a clone in the page.
+  // Chrome DevTools가 SSE 응답 본문을 버릴 수 있어 페이지에서 복제본을 읽는다.
   await page.addInitScript(() => {
     const original = window.fetch
     window.fetch = async (...args) => {
       const response = await original(...args)
-      if (response.url.endsWith('/api/chat')) window.chatStream = response.clone().text()
+      if (response.url.endsWith('/api/chat')) {
+        window.chatStream = response.clone().text()
+      }
       return response
     }
   })
   await page.goto('/')
   const input = page.getByRole('textbox', { name: '질문' })
   const restart = page.getByRole('button', { name: '새 대화 시작' })
-  const message = '  대한민국의 수도는 어디인가요?\n한국어 한 문장으로 대답해 주세요.  '
+  const message =
+    '  대한민국의 수도는 어디인가요?\n한국어 한 문장으로 대답해 주세요.  '
   await input.fill(message)
-  const response = page.waitForResponse(r => r.url().endsWith('/api/chat'), { timeout: 370_000 })
+  const response = page.waitForResponse(r => r.url().endsWith('/api/chat'), {
+    timeout: 370_000,
+  })
   const start = Date.now()
   await input.press('Enter')
   const stream = await response
@@ -38,7 +43,8 @@ try {
   const session = await (await page.request.get('/api/session')).json()
   assert.equal(session.used, true)
   const duplicate = await page.request.post('/api/chat', {
-    data: { message }, headers: { 'X-CSRF-TOKEN': session.csrfToken },
+    data: { message },
+    headers: { 'X-CSRF-TOKEN': session.csrfToken },
   })
   assert.equal(duplicate.status(), 409)
   await page.reload()

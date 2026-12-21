@@ -2,6 +2,7 @@ plugins {
 	id 'java'
 	id 'org.springframework.boot' version '4.2.1'
 	id 'io.spring.dependency-management' version '1.1.7'
+	id 'io.spring.javaformat' version '0.0.48'
 }
 
 group = 'beyond'
@@ -41,6 +42,34 @@ tasks.named('processResources') {
 	}
 }
 
+// 다른 빌드에서 만든 frontend/dist에도 개발용 전원 제어가 섞이지 않도록 검사한다.
+tasks.named('bootJar') {
+	eachFile { entry ->
+		if (entry.path.startsWith('BOOT-INF/classes/')) {
+			if (entry.name.endsWith('.py') || entry.name in ['dev.mjs', 'control.mjs']) {
+				throw new GradleException("Development file in bootJar: ${entry.path}")
+			}
+			if (entry.name ==~ /.*\.(js|mjs|css|html|map)/) {
+				def content = entry.file.getText('UTF-8')
+				if (['/__dev/gpu', 'X-Beyond-Dev', '/dev/main.tsx', '.gpu-state', 'BTS_READY'].any { content.contains(it) }) {
+					throw new GradleException("Development GPU controls in bootJar: ${entry.path}")
+				}
+			}
+		}
+	}
+}
+
 tasks.named('test') {
 	useJUnitPlatform()
+}
+
+// 서식 적용과 검사를 함께 요청한 경우에만 소스 변경을 먼저 끝낸다.
+sourceSets.configureEach { sourceSet ->
+	def formatter = tasks.named(sourceSet.getTaskName('format', null))
+	tasks.named(sourceSet.getTaskName('checkFormat', null)) {
+		mustRunAfter formatter
+	}
+	tasks.named(sourceSet.compileJavaTaskName) {
+		mustRunAfter formatter
+	}
 }

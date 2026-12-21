@@ -1,3 +1,14 @@
 /gradlew text eol=lf
 *.bat text eol=crlf
 *.jar binary
+
+*.java text eol=lf
+*.gradle text eol=lf
+*.py text eol=lf
+*.toml text eol=lf
+frontend/**/*.ts text eol=lf
+frontend/**/*.tsx text eol=lf
+frontend/**/*.mjs text eol=lf
+frontend/**/*.css text eol=lf
+frontend/**/*.html text eol=lf
+frontend/**/*.json text eol=lf

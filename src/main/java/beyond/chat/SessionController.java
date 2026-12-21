@@ -19,10 +19,10 @@ import lombok.RequiredArgsConstructor;
 class SessionController {
 
 	private final ChatSession session;
-	private final CsrfTokenRepository tokens;
-	private final CsrfTokenRequestHandler handler;
 
-	record SessionInfo(boolean used, String csrfToken) {}
+	private final CsrfTokenRepository tokens;
+
+	private final CsrfTokenRequestHandler handler;
 
 	@GetMapping
 	SessionInfo current(CsrfToken token) {
@@ -36,4 +36,8 @@ class SessionController {
 		handler.handle(request, response, tokens.loadDeferredToken(request, response));
 		return current((CsrfToken) request.getAttribute(CsrfToken.class.getName()));
 	}
+
+	record SessionInfo(boolean used, String csrfToken) {
+	}
+
 }

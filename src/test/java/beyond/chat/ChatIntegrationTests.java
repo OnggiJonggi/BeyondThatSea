@@ -36,18 +36,23 @@ import static org.assertj.core.api.Assertions.assertThat;
 class ChatIntegrationTests {
 
 	private static final String COMPLETIONS = "/v1/chat/completions";
+
 	private static final String QUESTION = "  앞뒤 공백과 줄바꿈 \r\n \"원문\" 🌊\t ";
+
 	private static HttpServer upstream;
 
-	@LocalServerPort
-	int port;
-	@Autowired
-	ObjectMapper json;
+	private final int port;
+
+	private final ObjectMapper json;
 
 	private final HttpClient browser = HttpClient.newBuilder().cookieHandler(new CookieManager()).build();
+
 	private final ConcurrentLinkedQueue<JsonNode> calls = new ConcurrentLinkedQueue<>();
+
 	private final ConcurrentLinkedQueue<URI> polls = new ConcurrentLinkedQueue<>();
+
 	private volatile String redirect;
+
 	private volatile String answer = """
 			data: {"choices":[{"delta":{"role":"assistant","reasoning":"private"}}]}
 
@@ -60,6 +65,12 @@ class ChatIntegrationTests {
 			data: [DONE]
 
 			""";
+
+	@Autowired
+	ChatIntegrationTests(@LocalServerPort int port, ObjectMapper json) {
+		this.port = port;
+		this.json = json;
+	}
 
 	@BeforeAll
 	static void startUpstream() throws IOException {
@@ -80,7 +91,8 @@ class ChatIntegrationTests {
 			try (exchange) {
 				if (exchange.getRequestMethod().equals("GET")) {
 					polls.add(exchange.getRequestURI());
-				} else {
+				}
+				else {
 					calls.add(json.readTree(exchange.getRequestBody()));
 				}
 				var headers = exchange.getRequestHeaders();
@@ -116,16 +128,15 @@ class ChatIntegrationTests {
 	void sendsOnlyOriginalQuestionAndStreamsOnlyVisibleTokens() throws Exception {
 		var initial = session();
 		assertThat(initial.get("used").asBoolean()).isFalse();
-		String token = initial.get("csrfToken").asString();
-		var response = browser.send(chat(token), BodyHandlers.ofString());
+
+		var response = send(chat(initial.get("csrfToken").asString()));
 
 		assertThat(response.statusCode()).isEqualTo(200);
 		assertThat(response.headers().firstValue("Content-Type").orElse("")).startsWith("text/event-stream");
-		assertThat(response.body())
-				.contains("event:token\ndata: {\"text\":\"안녕\"}\n\n")
-				.contains("event:token\ndata: {\"text\":\" 하세요\\n\"}\n\n")
-				.endsWith("event:done\ndata: {}\n\n")
-				.doesNotContain("private", "test-secret");
+		assertThat(response.body()).contains("event:token\ndata: {\"text\":\"안녕\"}\n\n")
+			.contains("event:token\ndata: {\"text\":\" 하세요\\n\"}\n\n")
+			.endsWith("event:done\ndata: {}\n\n")
+			.doesNotContain("private", "test-secret");
 		assertThat(calls).hasSize(1);
 		var body = calls.element();
 		assertThat(body.get("model").asString()).isEqualTo("openai/gpt-oss-20b");
@@ -133,18 +144,25 @@ class ChatIntegrationTests {
 		assertThat(body.get("messages").size()).isEqualTo(1);
 		assertThat(body.at("/messages/0/role").asString()).isEqualTo("user");
 		assertThat(body.at("/messages/0/content").asString()).isEqualTo(QUESTION);
+	}
+
+	@Test
+	void allowsAnotherQuestionOnlyWithANewSessionAndToken() throws Exception {
+		String token = session().get("csrfToken").asString();
+		assertThat(send(chat(token)).statusCode()).isEqualTo(200);
 
 		assertThat(session().get("used").asBoolean()).isTrue();
-		assertThat(browser.send(chat(token), BodyHandlers.ofString()).statusCode()).isEqualTo(409);
+		assertThat(send(chat(token)).statusCode()).isEqualTo(409);
 		assertThat(calls).hasSize(1);
 
 		var reset = request("/api/session/new").header("X-CSRF-TOKEN", token)
-				.POST(HttpRequest.BodyPublishers.noBody()).build();
-		var fresh = json.readTree(browser.send(reset, BodyHandlers.ofString()).body());
+			.POST(HttpRequest.BodyPublishers.noBody())
+			.build();
+		var fresh = json.readTree(send(reset).body());
 		assertThat(fresh.get("used").asBoolean()).isFalse();
-		assertThat(browser.send(chat(token), BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+		assertThat(send(chat(token)).statusCode()).isEqualTo(403);
 		String replacement = fresh.get("csrfToken").asString();
-		assertThat(browser.send(chat(replacement), BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+		assertThat(send(chat(replacement)).statusCode()).isEqualTo(200);
 		assertThat(calls).hasSize(2);
 	}
 
@@ -153,24 +171,23 @@ class ChatIntegrationTests {
 		var request = chat(session().get("csrfToken").asString());
 		var first = browser.sendAsync(request, BodyHandlers.ofString());
 		var second = browser.sendAsync(request, BodyHandlers.ofString());
-		assertThat(List.of(first.join().statusCode(), second.join().statusCode()))
-				.containsExactlyInAnyOrder(200, 409);
+		assertThat(List.of(first.join().statusCode(), second.join().statusCode())).containsExactlyInAnyOrder(200, 409);
 		assertThat(calls).hasSize(1);
 	}
 
 	@Test
 	void protectsBothPostsWithCsrf() throws Exception {
 		session();
-		assertThat(browser.send(chat("wrong"), BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+		assertThat(send(chat("wrong")).statusCode()).isEqualTo(403);
 		var reset = request("/api/session/new").POST(HttpRequest.BodyPublishers.noBody()).build();
-		assertThat(browser.send(reset, BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+		assertThat(send(reset).statusCode()).isEqualTo(403);
 		assertThat(calls).isEmpty();
 	}
 
 	@Test
 	void followsResultUrlWithoutResendingQuestion() throws Exception {
 		redirect = COMPLETIONS + "?request=1";
-		var response = browser.send(chat(session().get("csrfToken").asString()), BodyHandlers.ofString());
+		var response = send(chat(session().get("csrfToken").asString()));
 		assertThat(response.body()).contains("event:token", "event:done");
 		assertThat(calls).hasSize(1);
 		assertThat(polls).containsExactly(URI.create(redirect));
@@ -179,7 +196,7 @@ class ChatIntegrationTests {
 	@Test
 	void doesNotForwardCredentialsToAnotherEndpoint() throws Exception {
 		redirect = COMPLETIONS + "/other?request=1";
-		var response = browser.send(chat(session().get("csrfToken").asString()), BodyHandlers.ofString());
+		var response = send(chat(session().get("csrfToken").asString()));
 		assertThat(response.body()).contains("event:error");
 		assertThat(calls).hasSize(1);
 		assertThat(polls).isEmpty();
@@ -189,9 +206,9 @@ class ChatIntegrationTests {
 	void upstreamErrorIsRedactedAndNeverRetried() throws Exception {
 		answer = "data: {\"error\":{\"message\":\"private\"}}\n\n";
 		var request = chat(session().get("csrfToken").asString());
-		var response = browser.send(request, BodyHandlers.ofString());
+		var response = send(request);
 		assertThat(response.body()).contains("event:error").doesNotContain("private", "event:done");
-		assertThat(browser.send(request, BodyHandlers.ofString()).statusCode()).isEqualTo(409);
+		assertThat(send(request).statusCode()).isEqualTo(409);
 		assertThat(calls).hasSize(1);
 	}
 
@@ -199,17 +216,21 @@ class ChatIntegrationTests {
 		return HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path)).timeout(Duration.ofSeconds(10));
 	}
 
-	private JsonNode session() throws Exception {
-		HttpResponse<String> response = browser.send(request("/api/session").build(), BodyHandlers.ofString());
+	private HttpResponse<String> send(HttpRequest request) throws IOException, InterruptedException {
+		return browser.send(request, BodyHandlers.ofString());
+	}
+
+	private JsonNode session() throws IOException, InterruptedException {
+		var response = send(request("/api/session").build());
 		assertThat(response.statusCode()).isEqualTo(200);
 		return json.readTree(response.body());
 	}
 
 	private HttpRequest chat(String token) {
-		return request("/api/chat")
-				.header("Content-Type", "application/json")
-				.header("X-CSRF-TOKEN", token)
-				.POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of("message", QUESTION))))
-				.build();
+		return request("/api/chat").header("Content-Type", "application/json")
+			.header("X-CSRF-TOKEN", token)
+			.POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of("message", QUESTION))))
+			.build();
 	}
+
 }

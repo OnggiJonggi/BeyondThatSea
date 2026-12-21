@@ -26,16 +26,20 @@ class SecurityConfig {
 
 	@Bean
 	SecurityFilterChain security(HttpSecurity http, CsrfTokenRepository tokens, CsrfTokenRequestHandler handler) {
-		return http
-				.csrf(csrf -> csrf.csrfTokenRepository(tokens).csrfTokenRequestHandler(handler))
-				.logout(AbstractHttpConfigurer::disable)
-				.requestCache(AbstractHttpConfigurer::disable)
-				.authorizeHttpRequests(auth -> auth
-						.requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
-						.requestMatchers("/actuator/**").denyAll()
-						.requestMatchers(HttpMethod.GET, "/**").permitAll()
-						.requestMatchers(HttpMethod.POST, "/api/chat", "/api/session/new").permitAll()
-						.anyRequest().denyAll())
-				.build();
+		return http.csrf(csrf -> csrf.csrfTokenRepository(tokens).csrfTokenRequestHandler(handler))
+			.logout(AbstractHttpConfigurer::disable)
+			.requestCache(AbstractHttpConfigurer::disable)
+			.authorizeHttpRequests(auth -> auth.requestMatchers(HttpMethod.GET, "/actuator/health")
+				.permitAll()
+				.requestMatchers("/actuator/**")
+				.denyAll()
+				.requestMatchers(HttpMethod.GET, "/**")
+				.permitAll()
+				.requestMatchers(HttpMethod.POST, "/api/chat", "/api/session/new")
+				.permitAll()
+				.anyRequest()
+				.denyAll())
+			.build();
 	}
+
 }

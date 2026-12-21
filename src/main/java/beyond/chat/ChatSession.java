@@ -18,4 +18,5 @@ class ChatSession {
 	boolean tryUse() {
 		return used.compareAndSet(false, true);
 	}
+
 }

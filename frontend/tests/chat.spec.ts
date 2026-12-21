@@ -1,13 +1,17 @@
-import { test, expect } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 
-test('원문 전송과 답변 표시, 새로고침 후 재질문 차단 및 새 대화', async ({ page }, info) => {
+test('원문 전송과 답변 표시, 새로고침 후 재질문 차단 및 새 대화', async ({
+  page,
+}, info) => {
   let used = false
   const messages: string[] = []
   const question = '  예시 질문\n\n봄 & 여름 <example>  '
   await page.route('**/api/**', async route => {
     const req = route.request()
     const path = new URL(req.url()).pathname
-    if (req.method() === 'POST') expect(req.headers()['x-csrf-token']).toBe('mock')
+    if (req.method() === 'POST') {
+      expect(req.headers()['x-csrf-token']).toBe('mock')
+    }
     if (path === '/api/chat') {
       used = true
       messages.push(req.postDataJSON().message)
@@ -21,7 +25,9 @@ test('원문 전송과 답변 표시, 새로고침 후 재질문 차단 및 새 
         ].join('\n\n'),
       })
     }
-    if (path === '/api/session/new') used = false
+    if (path === '/api/session/new') {
+      used = false
+    }
     return route.fulfill({ json: { used, csrfToken: 'mock' } })
   })
   await page.goto('/')
@@ -53,12 +59,18 @@ test('원문 전송과 답변 표시, 새로고침 후 재질문 차단 및 새 
   await page.screenshot({ path: info.outputPath('dark.png'), fullPage: true })
 })
 
-test('연결 실패를 알리고 같은 세션에서 추가 질문을 막는다', async ({ page }) => {
-  await page.route('**/api/session', route => route.fulfill({ json: { used: false, csrfToken: 'mock' } }))
-  await page.route('**/api/chat', route => route.fulfill({
-    contentType: 'text/event-stream',
-    body: 'event: error\ndata: {"message":"모델 연결 실패"}\n\n',
-  }))
+test('연결 실패를 알리고 같은 세션에서 추가 질문을 막는다', async ({
+  page,
+}) => {
+  await page.route('**/api/session', route =>
+    route.fulfill({ json: { used: false, csrfToken: 'mock' } }),
+  )
+  await page.route('**/api/chat', route =>
+    route.fulfill({
+      contentType: 'text/event-stream',
+      body: 'event: error\ndata: {"message":"모델 연결 실패"}\n\n',
+    }),
+  )
   await page.goto('/')
   await page.getByRole('textbox').fill('hello')
   await page.getByRole('button', { name: '질문 보내기' }).click()
@@ -68,7 +80,9 @@ test('연결 실패를 알리고 같은 세션에서 추가 질문을 막는다'
 })
 
 test('다른 탭에서 세션 사용 시 충돌을 표시한다', async ({ page }) => {
-  await page.route('**/api/session', route => route.fulfill({ json: { used: false, csrfToken: 'mock' } }))
+  await page.route('**/api/session', route =>
+    route.fulfill({ json: { used: false, csrfToken: 'mock' } }),
+  )
   await page.route('**/api/chat', route => route.fulfill({ status: 409 }))
   await page.goto('/')
   await page.getByRole('textbox').fill('두 번째 탭')
@@ -80,6 +94,8 @@ test('다른 탭에서 세션 사용 시 충돌을 표시한다', async ({ page 
 test('세션 초기화 실패 시 질문을 받지 않는다', async ({ page }) => {
   await page.route('**/api/session', route => route.fulfill({ status: 503 }))
   await page.goto('/')
-  await expect(page.getByRole('alert')).toContainText('세션에 연결하지 못했습니다')
+  await expect(page.getByRole('alert')).toContainText(
+    '세션에 연결하지 못했습니다',
+  )
   await expect(page.getByRole('textbox')).toHaveCount(0)
 })
