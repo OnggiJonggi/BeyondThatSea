@@ -1,0 +1,18 @@
+.gpu, .gpu-state, .gpu dialog div { display: flex; align-items: center; gap: 12px; }
+.gpu { margin-right: 18px; font-size: 13px; }
+.gpu-state { gap: 6px; font-weight: 550; }
+.gpu-state::before {
+  content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--muted);
+}
+.gpu[data-state=on] .gpu-state::before { background: #00ab7c; }
+.gpu:is([data-state=starting], [data-state=stopping]) .gpu-state::before { background: #e99b15; }
+.gpu:is([data-state=failed], [data-state=unverified]) .gpu-state { color: var(--error); }
+.gpu > button { border: 1px solid var(--line); border-radius: 30px; padding: 8px 13px; color: var(--text); background: var(--surface); }
+.gpu dialog { font-size: 15px; }
+.gpu dialog div { margin-top: 22px; justify-content: flex-end; }
+.gpu dialog .primary { margin: 0; }
+.gpu a { color: var(--text); }
+@media (max-width: 680px) {
+  header:has(.gpu) { flex-wrap: wrap; row-gap: 12px; }
+  .gpu { order: 1; width: 100%; justify-content: space-between; margin: 0; min-height: 34px; }
+}

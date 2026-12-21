@@ -1,12 +1,73 @@
 # BeyondThatSea
 
-대외비 데이터의 외부 유출을 방지하기 위해 **사내 온프레미스 로컬 AI(Ollama)**와 **외부 서버리스 GPU(Modal + vLLM)**를 상황에 따라 선택·라우팅할 수 있는 **하이브리드 AI 채팅 웹 서비스**입니다.
+현재 버전은 React 채팅 화면에서 Spring Boot를 통해 Modal L4 한 장의 `openai/gpt-oss-20b`에 질문하는 로컬 앱입니다. 로그인과 DB 없이 HTTP 세션당 한 번 질문할 수 있습니다. 답변은 SSE로 표시합니다.
 
-로컬 sLLM과 외부 GPU 서빙 환경을 Spring Boot 백엔드에서 **공통 OpenAI 호환 API(`/v1/chat/completions`, SSE 스트리밍)**로 추상화하고 보안·동시성·성능 관측을 통합하는 백엔드 엔지니어링에 초점을 맞추고 있습니다.
+**질문은 내용 검사나 마스킹 없이 그대로 외부로 전송됩니다.** 공개·합성 자료로만 사용하세요. 이전 대화와 첨부 파일은 보내지 않습니다. 로컬 추론과 민감정보 차단은 향후 목표입니다.
+
+## 시작과 종료 (Windows PowerShell)
+
+프로젝트 루트에서 실행합니다. JDK 25, Node.js와 npm, Python, Modal 계정이 필요합니다. 새 PC에서는 아래 명령으로 준비합니다. 이미 인증한 계정은 `modal setup` 단계를 건너뜁니다.
+
+```powershell
+python -m pip install -r inference/requirements.txt
+python -m modal setup
+npm.cmd --prefix frontend ci
+npm.cmd --prefix frontend run build
+.\gradlew.bat test bootJar
+```
+
+### 개발 화면에서 L4 켜기와 끄기
+
+위 준비를 마친 후 프로젝트 루트에서 다음 명령만 실행합니다. 5173과 8080 포트를 비워 둡니다. 이 모드에서는 `inference/run.py`나 STS 서버를 따로 실행하지 않습니다.
+
+```powershell
+npm.cmd --prefix frontend run dev:gpu
+```
+
+1. [개발 화면](http://127.0.0.1:5173)을 엽니다. 기본값은 **L4 꺼짐**입니다. 이때 질문을 작성할 수 있고 전송은 잠깁니다.
+2. 오른쪽 위 **L4 켜기**에서 비용 안내를 읽고 **실행하기**를 누릅니다. 임시 Modal 앱과 Spring Boot가 시작됩니다. vLLM이 준비되면 **사용 중**으로 바뀌고 질문을 보낼 수 있습니다. 기동 도중에는 **시작 취소**가 가능합니다.
+3. **L4 끄기**를 누릅니다. 진행 중인 답변과 로컬 Spring 서버도 종료됩니다. 개발 화면은 계속 열려 있고 다음에 켜면 새 세션으로 시작합니다. 종료 확인 중에는 중복 실행이 차단됩니다.
+4. **종료 미확인**이면 중복 실행하지 말고 터미널의 앱 ID를 확인한 뒤 아래 비상 종료 절차를 따릅니다. 정리가 끝나면 개발 서버를 다시 시작합니다. 개발 화면 자체를 닫으려면 터미널에서 Ctrl+C를 누릅니다.
+
+**비용 주의** — 이 모드는 켜져 있는 동안 30초 간격으로 모델 상태를 확인해 L4 한 장을 유지합니다. 탭을 닫아도 즉시 종료되지 않습니다. 대기 비용을 제한하기 위해 준비 완료 또는 마지막 채팅 전송 요청으로부터 10분 후 자동 종료합니다. 기동도 10분으로 제한합니다. 이 전원은 같은 개발 서버에 연결된 모든 탭에 적용됩니다.
+
+전원 API는 전용 Vite 개발 서버에서만 동작합니다. 일반 `npm run dev`와 배포용 빌드에서는 전원 UI를 제공하지 않습니다. 배포 시에는 `bootJar`로 생성한 JAR만 사용합니다. Spring에는 제어 API나 Python 실행 코드가 없으며, Spring 프로필 변경으로 활성화할 수 없습니다.
+
+### 기존 방식으로 켜기 (질문 시 자동 할당)
+
+```powershell
+python -X utf8 inference/run.py
+```
+
+터미널에 `Open`이 표시되면 [채팅 화면](http://127.0.0.1:8080)을 엽니다. 기존 서버가 8080 포트를 사용 중이면 먼저 종료합니다. 코드가 바뀌면 위의 프론트엔드 빌드와 `bootJar`를 다시 실행합니다.
+
+- 실행기가 임시 Modal 앱과 프록시 토큰을 생성합니다. 기본 환경은 `main`이며 다른 환경은 실행 전 `$env:MODAL_ENVIRONMENT`로 지정합니다. RBAC 환경에서는 생성한 토큰에 해당 환경 접근 권한을 부여합니다. 토큰은 Java 프로세스에 환경 변수로 전달합니다.
+- 처음에는 CPU 컨테이너에서 모델을 전용 Volume에 받습니다. L4는 실제 질문 시 최대 한 장 할당되며 콜드 스타트로 첫 응답이 지연될 수 있습니다. 유휴 축소 설정은 60초입니다. 실행 중 GPU, CPU, 메모리와 저장소 등에 [Modal 요금](https://modal.com/pricing)이 적용될 수 있습니다.
+- 질문을 접수하면 오류가 나도 같은 세션에서 재전송하지 않습니다. 새로고침하면 답변은 사라지고 사용 상태는 유지됩니다. **새 대화 시작**으로 새 세션을 만듭니다. 같은 쿠키를 공유하는 탭은 한 세션입니다.
+
+### 기존 실행기 종료 및 공통 비상 종료
+
+실행 터미널에서 **Ctrl+C**를 한 번 누르고 정리 완료까지 기다립니다. 브라우저 탭만 닫으면 실행기는 유지됩니다. 정상 종료 시 로컬 서버를 내리고 임시 토큰을 삭제한 뒤 Modal 임시 앱을 종료합니다. 다음 실행에 재사용할 모델 캐시는 남습니다.
+
+창을 강제로 닫았거나 연결이 끊겼으면 [Modal 대시보드](https://modal.com/apps) 또는 아래 명령으로 확인합니다. 실행 시 표시된 `Modal app ID`와 일치하는 앱만 중지합니다.
+
+```powershell
+python -m modal app list
+$appId = Read-Host "이번 실행의 Modal app ID"
+python -m modal app stop $appId -y
+python -m modal container list --app-id $appId --json
+```
+
+앱 상태가 `stopped`이고 컨테이너 목록이 `[]`이면 종료된 상태입니다. 강제 종료로 토큰이 남은 경우 `python -m modal workspace proxy-tokens list`에서 실행 로그의 임시 토큰 이름을 대조한 뒤 해당 ID만 `python -m modal workspace proxy-tokens delete <토큰-ID>`로 삭제합니다.
+
+### 검증
+
+- 로컬 모의 테스트는 `.\gradlew.bat test`, `npm.cmd --prefix frontend test`, `python -X utf8 inference/test_dev.py`로 실행합니다. 화면 테스트에는 Chrome이 필요합니다. 전원 테스트에서는 GPU를 임대하지 않습니다.
+- **실제 GPU 비용이 발생할 수 있는 테스트**는 빌드 후 `python -X utf8 inference/run.py --check`로 실행합니다. Chrome에서 한국어 예시 질문을 한 번 보내고 답변, 중복 차단, 새 대화를 확인한 뒤 자동 종료합니다.
 
 ---
 
-## 프로젝트 컨셉 및 추론 모드
+## 향후 목표와 추론 모드
 
 | 구분 | 사내 로컬 모드 (보안·저지연 우선) | 외부 GPU 서버 모드 (고품질 추론 우선) |
 | :--- | :--- | :--- |
@@ -27,7 +88,9 @@
 
 ### 현재 프로젝트 기본 구성
 - **Language / Runtime:** Java 25 (Gradle Toolchain)
-- **Framework:** Spring Boot 4.2.0
+- **Framework:** Spring Boot 4.2.1
+- **Frontend:** React, TypeScript, Vite
+- **Inference:** Modal, vLLM, OpenAI 호환 `/v1/chat/completions`
 - **Build Tool:** Gradle 9.9.4 (Wrapper 포함)
 - **Dependencies:**
   - `spring-boot-starter-webmvc`
@@ -37,9 +100,9 @@
   - `lombok`, `spring-boot-devtools`, `spring-boot-configuration-processor`
 
 ### 확장 도입 예정 (아키텍처 설계 계획)
-- **AI Serving:** Ollama (Windows 네이티브), Modal + vLLM (Python 3.14)
+- **AI Serving:** Ollama (Windows 네이티브)
 - **Database / Cache:** PostgreSQL (`pgvector`), Spring Data JPA, Redis
-- **Messaging / Streaming / Infra:** SSE 스트리밍, 메시지 큐(백프레셔·동시성 제어), Docker
+- **Messaging / Infra:** 메시지 큐(백프레셔·동시성 제어), Docker
 
 ---
 
@@ -47,6 +110,8 @@
 
 ```text
 BeyondThatSea/
+├── frontend/                     # React UI와 브라우저 테스트
+├── inference/                    # Modal 앱 및 실행기
 ├── gradle/wrapper/                # Gradle 9.9.4 Wrapper
 ├── src/
 │   ├── main/
@@ -68,6 +133,7 @@ BeyondThatSea/
 - [x] 프로젝트 기획 및 외부 GPU 인프라(Modal) 트레이드오프 정리
 - [x] Spring Boot 4.2.0 / Gradle 9.9.4 / Java 25 초기 프로젝트 생성 및 네이밍(`BeyondThatSea`) 통일
 - [x] `.gitignore` 작성 (Windows 11, Spring STS, IntelliJ IDEA, VS Code, Gradle, Python/Modal, 민감 설정 예외)
-- [ ] Windows 11 Python 3.14 및 Modal CLI 인증 구성
-- [ ] Modal vLLM 최소 추론 엔드포인트 배포 및 OpenAI 호환 API 테스트
-- [ ] 전체 백엔드 아키텍처 설계 및 구현 (Ollama / Modal 라우팅, DLP 가드레일, JPA/pgvector, Redis, SSE)
+- [x] Windows 11 Python 3.14 및 Modal CLI 인증 구성
+- [x] Modal L4에서 GPT-OSS-20B 구동, React → Spring Boot → vLLM 요청 및 SSE 응답 확인
+- [x] 로그인과 DB 없이 세션당 한 질문, 새 대화, 데스크톱·모바일 UI 검증
+- [ ] Ollama / Modal 라우팅, DLP 가드레일, JPA/pgvector, Redis

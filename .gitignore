@@ -98,6 +98,12 @@ $RECYCLE.BIN/
 *.lnk
 *.Zone.Identifier
 
+### Frontend ###
+node_modules/
+dist/
+frontend/test-results/
+frontend/playwright-report/
+
 ### Python / Modal (External GPU Serving) ###
 .venv/
 venv/
@@ -110,3 +116,4 @@ __pycache__/
 docs/AGENT-beyond/
 AGENTS.md
 agents.md
+!/AGENTS.md
