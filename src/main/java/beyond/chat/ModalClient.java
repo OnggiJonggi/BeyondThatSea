@@ -48,13 +48,30 @@ class ModalClient {
 		this.secret = secret;
 	}
 
-	void stream(String message, TokenSink sink) throws IOException, InterruptedException {
+	String summarize(List<ChatMessage> history) throws IOException, InterruptedException {
+		String prompt = """
+				다음 JSON 대화 기록을 후속 대화에 쓸 수 있도록 500토큰 이내로 요약해 주세요.
+				사용자 요구사항, 첨부 자료의 핵심 정보, 결정 사항, 수치, 미해결 질문을 보존해 주세요.
+				""" + json.writeValueAsString(history);
+		var summary = new StringBuilder();
+		stream(List.of(new ChatMessage("user", prompt)), 1024, summary::append);
+		if (summary.toString().isBlank()) {
+			throw new IOException("요약 누락");
+		}
+		return summary.toString();
+	}
+
+	void stream(List<ChatMessage> messages, TokenSink sink) throws IOException, InterruptedException {
+		stream(messages, 2048, sink);
+	}
+
+	private void stream(List<ChatMessage> messages, int maxTokens, TokenSink sink)
+			throws IOException, InterruptedException {
 		if (baseUrl.isBlank() || key.isBlank() || secret.isBlank()) {
 			throw new IllegalStateException("Modal 연결 설정 누락");
 		}
-		var body = Map.of("model", "openai/gpt-oss-20b", "messages",
-				List.of(Map.of("role", "user", "content", message)), "reasoning_effort", "low", "max_tokens", 2048,
-				"stream", true);
+		var body = Map.of("model", "openai/gpt-oss-20b", "messages", messages, "reasoning_effort", "low", "max_tokens",
+				maxTokens, "stream", true);
 		var response = sendCompletionRequest(json.writeValueAsBytes(body));
 		try (var lines = response.body()) {
 			if (response.statusCode() != HttpStatus.OK.value()) {

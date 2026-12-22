@@ -1,7 +1,18 @@
 import { EventSourceParserStream } from 'eventsource-parser/stream'
 
+export interface Message {
+  role: 'user' | 'assistant'
+  content: string
+  attachments: string[]
+}
+
+export interface Question {
+  message: string
+  attachments: { name: string; content: string }[]
+}
+
 export interface Session {
-  used: boolean
+  messages: Message[]
   csrfToken: string
 }
 
@@ -16,14 +27,14 @@ export async function openSession(previous?: Session): Promise<Session> {
     throw new Error('세션을 열지 못했습니다.')
   }
   const session: Session = await response.json()
-  if (!session.csrfToken || typeof session.used !== 'boolean') {
+  if (!session.csrfToken || !Array.isArray(session.messages)) {
     throw new Error('세션 오류')
   }
   return session
 }
 
 export async function ask(
-  message: string,
+  question: Question,
   csrfToken: string,
   append: (text: string) => void,
 ) {
@@ -34,11 +45,11 @@ export async function ask(
       'Content-Type': 'application/json',
       Accept: 'text/event-stream',
     },
-    body: JSON.stringify({ message }),
+    body: JSON.stringify(question),
   })
 
   if (response.status === 409) {
-    return '이 대화에서는 이미 질문을 보냈습니다.'
+    return '이 대화에서 다른 답변을 생성 중입니다. 잠시 후 다시 시도해 주세요.'
   }
   if (response.status === 403) {
     return '세션이 만료되었습니다. 페이지를 새로고침해 주세요.'

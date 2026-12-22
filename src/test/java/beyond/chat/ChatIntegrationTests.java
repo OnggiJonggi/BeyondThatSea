@@ -13,6 +13,8 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterAll;
@@ -52,6 +54,10 @@ class ChatIntegrationTests {
 	private final ConcurrentLinkedQueue<URI> polls = new ConcurrentLinkedQueue<>();
 
 	private volatile String redirect;
+
+	private final CountDownLatch received = new CountDownLatch(1);
+
+	private volatile CountDownLatch resume = new CountDownLatch(0);
 
 	private volatile String answer = """
 			data: {"choices":[{"delta":{"role":"assistant","reasoning":"private"}}]}
@@ -94,6 +100,14 @@ class ChatIntegrationTests {
 				}
 				else {
 					calls.add(json.readTree(exchange.getRequestBody()));
+					received.countDown();
+					try {
+						resume.await(5, TimeUnit.SECONDS);
+					}
+					catch (InterruptedException ex) {
+						Thread.currentThread().interrupt();
+						return;
+					}
 				}
 				var headers = exchange.getRequestHeaders();
 				if (!"test-key".equals(headers.getFirst("Modal-Key"))
@@ -127,7 +141,7 @@ class ChatIntegrationTests {
 	@Test
 	void sendsOnlyOriginalQuestionAndStreamsOnlyVisibleTokens() throws Exception {
 		var initial = session();
-		assertThat(initial.get("used").asBoolean()).isFalse();
+		assertThat(initial.get("messages").size()).isZero();
 
 		var response = send(chat(initial.get("csrfToken").asString()));
 
@@ -147,31 +161,97 @@ class ChatIntegrationTests {
 	}
 
 	@Test
-	void allowsAnotherQuestionOnlyWithANewSessionAndToken() throws Exception {
+	void sendsCompletedTurnsUntilNewSessionAndRotatesToken() throws Exception {
 		String token = session().get("csrfToken").asString();
 		assertThat(send(chat(token)).statusCode()).isEqualTo(200);
 
-		assertThat(session().get("used").asBoolean()).isTrue();
-		assertThat(send(chat(token)).statusCode()).isEqualTo(409);
-		assertThat(calls).hasSize(1);
+		assertThat(session().get("messages").size()).isEqualTo(2);
+		assertThat(send(chat(token)).statusCode()).isEqualTo(200);
+		calls.remove();
+		var messages = calls.remove().get("messages");
+		assertThat(messages.size()).isEqualTo(3);
+		assertThat(messages.at("/0/content").asString()).isEqualTo(QUESTION);
+		assertThat(messages.at("/1/role").asString()).isEqualTo("assistant");
+		assertThat(messages.at("/1/content").asString()).isEqualTo("안녕 하세요\n");
+		assertThat(messages.at("/2/content").asString()).isEqualTo(QUESTION);
 
 		var reset = request("/api/session/new").header("X-CSRF-TOKEN", token)
 			.POST(HttpRequest.BodyPublishers.noBody())
 			.build();
 		var fresh = json.readTree(send(reset).body());
-		assertThat(fresh.get("used").asBoolean()).isFalse();
+		assertThat(fresh.get("messages").size()).isZero();
 		assertThat(send(chat(token)).statusCode()).isEqualTo(403);
 		String replacement = fresh.get("csrfToken").asString();
 		assertThat(send(chat(replacement)).statusCode()).isEqualTo(200);
+		assertThat(calls.remove().get("messages").size()).isEqualTo(1);
+	}
+
+	@Test
+	void keepsAttachmentTextInContextAndOnlyNamesInTranscript() throws Exception {
+		String token = session().get("csrfToken").asString();
+		var files = List.of(Map.of("name", "표.CSV", "content", "a,b\n1,2"),
+				Map.of("name", "note.txt", "content", "메모"));
+		assertThat(send(chat(token, Map.of("message", "", "attachments", files))).body()).contains("event:done");
+		var transcript = session().get("messages");
+		assertThat(transcript.at("/0/attachments/0").asString()).isEqualTo("표.CSV");
+		assertThat(transcript.at("/0/attachments/1").asString()).isEqualTo("note.txt");
+		assertThat(transcript.toString()).doesNotContain("메모");
+		assertThat(send(chat(token)).body()).contains("event:done");
+		assertThat(calls).allSatisfy(call -> assertThat(call.at("/messages/0/content").asString()).contains("표.CSV",
+				"a,b\n1,2", "note.txt", "메모"));
+	}
+
+	@Test
+	void rejectsUnsupportedAttachmentBeforeStartingTurn() throws Exception {
+		String token = session().get("csrfToken").asString();
+		var files = List.of(Map.of("name", "test.pdf", "content", "data"));
+		assertThat(send(chat(token, Map.of("message", QUESTION, "attachments", files))).statusCode()).isEqualTo(400);
+		assertThat(calls).isEmpty();
+	}
+
+	@Test
+	void compressesOldestSixKPrivatelyAndKeepsTranscriptAfterFailedSummary() throws Exception {
+		String token = session().get("csrfToken").asString();
+		String longMessage = " x".repeat(6144) + " y".repeat(2048);
+		assertThat(send(chat(token, Map.of("message", longMessage))).body()).contains("event:done");
+		calls.clear();
+		String success = answer;
+		answer = "data: [DONE]\n\n";
+		assertThat(send(chat(token)).body()).contains("event:error");
+		assertThat(calls).hasSize(1);
+		var failed = calls.remove();
+		assertThat(failed.at("/messages/0/content").asString()).contains(" x".repeat(6144)).doesNotContain(" y");
+		assertThat(session().get("messages").size()).isEqualTo(2);
+
+		answer = success;
+		var result = send(chat(token));
+		assertThat(result.body()).containsOnlyOnce("안녕").contains("event:done");
 		assertThat(calls).hasSize(2);
+		assertThat(calls.remove()).isEqualTo(failed);
+		var context = calls.remove().get("messages");
+		assertThat(context.at("/0/content").asString()).contains("이전 대화 요약", "안녕");
+		assertThat(context.at("/1/content").asString()).isEqualTo(" y".repeat(2048));
+		assertThat(context.at("/2/role").asString()).isEqualTo("assistant");
+		assertThat(context.at("/3/content").asString()).isEqualTo(QUESTION);
+		assertThat(session().at("/messages/0/content").asString()).isEqualTo(longMessage);
+		assertThat(send(chat(token)).body()).contains("event:done");
+		assertThat(calls).hasSize(1);
+		assertThat(calls.element().at("/messages/0/content").asString()).contains("이전 대화 요약");
 	}
 
 	@Test
 	void rejectsConcurrentDuplicateBeforeInference() throws Exception {
+		resume = new CountDownLatch(1);
 		var request = chat(session().get("csrfToken").asString());
 		var first = browser.sendAsync(request, BodyHandlers.ofString());
-		var second = browser.sendAsync(request, BodyHandlers.ofString());
-		assertThat(List.of(first.join().statusCode(), second.join().statusCode())).containsExactlyInAnyOrder(200, 409);
+		try {
+			assertThat(received.await(5, TimeUnit.SECONDS)).isTrue();
+			assertThat(send(request).statusCode()).isEqualTo(409);
+		}
+		finally {
+			resume.countDown();
+		}
+		assertThat(first.join().statusCode()).isEqualTo(200);
 		assertThat(calls).hasSize(1);
 	}
 
@@ -203,13 +283,17 @@ class ChatIntegrationTests {
 	}
 
 	@Test
-	void upstreamErrorIsRedactedAndNeverRetried() throws Exception {
+	void upstreamErrorIsRedactedAndAllowsManualRetryWithoutPartialHistory() throws Exception {
+		String success = answer;
 		answer = "data: {\"error\":{\"message\":\"private\"}}\n\n";
 		var request = chat(session().get("csrfToken").asString());
 		var response = send(request);
 		assertThat(response.body()).contains("event:error").doesNotContain("private", "event:done");
-		assertThat(send(request).statusCode()).isEqualTo(409);
 		assertThat(calls).hasSize(1);
+		assertThat(session().get("messages").size()).isZero();
+		answer = success;
+		assertThat(send(request).body()).contains("event:done");
+		assertThat(calls).hasSize(2);
 	}
 
 	private HttpRequest.Builder request(String path) {
@@ -227,9 +311,13 @@ class ChatIntegrationTests {
 	}
 
 	private HttpRequest chat(String token) {
+		return chat(token, Map.of("message", QUESTION));
+	}
+
+	private HttpRequest chat(String token, Map<String, ?> question) {
 		return request("/api/chat").header("Content-Type", "application/json")
 			.header("X-CSRF-TOKEN", token)
-			.POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(Map.of("message", QUESTION))))
+			.POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(question)))
 			.build();
 	}
 

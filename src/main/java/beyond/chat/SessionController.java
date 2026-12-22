@@ -1,8 +1,11 @@
 package beyond.chat;
 
+import java.util.List;
+
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.security.web.csrf.CsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestHandler;
@@ -18,7 +21,7 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 class SessionController {
 
-	private final ChatSession session;
+	private final ObjectProvider<ChatSession> sessions;
 
 	private final CsrfTokenRepository tokens;
 
@@ -26,7 +29,7 @@ class SessionController {
 
 	@GetMapping
 	SessionInfo current(CsrfToken token) {
-		return new SessionInfo(session.used(), token.getToken());
+		return new SessionInfo(sessions.getObject().messages(), token.getToken());
 	}
 
 	@PostMapping("/new")
@@ -37,7 +40,7 @@ class SessionController {
 		return current((CsrfToken) request.getAttribute(CsrfToken.class.getName()));
 	}
 
-	record SessionInfo(boolean used, String csrfToken) {
+	record SessionInfo(List<ChatSession.DisplayMessage> messages, String csrfToken) {
 	}
 
 }

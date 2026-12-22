@@ -129,7 +129,7 @@ def main() -> None:
     parser.add_argument(
         "--check",
         action="store_true",
-        help="Send a real GPU-backed browser test question and exit.",
+        help="Run a two-turn GPU-backed browser test with a sample CSV and exit.",
     )
     args = parser.parse_args()
     jar = executable_jar()

@@ -1,8 +1,15 @@
 # BeyondThatSea
 
-현재 버전은 React 채팅 화면에서 Spring Boot를 통해 Modal L4 한 장의 `openai/gpt-oss-20b`에 질문하는 로컬 앱입니다. 로그인과 DB 없이 HTTP 세션당 한 번 질문할 수 있습니다. 답변은 SSE로 표시합니다.
+React 채팅 화면에서 Spring Boot를 통해 Modal L4 한 장의 `openai/gpt-oss-20b`와 대화하는 로컬 앱입니다. 로그인과 DB 없이 HTTP 세션에 대화를 유지하고 답변은 SSE로 표시합니다.
 
-**질문은 내용 검사나 마스킹 없이 그대로 외부로 전송됩니다.** 공개·합성 자료로만 사용하세요. 이전 대화와 첨부 파일은 보내지 않습니다. 로컬 추론과 민감정보 차단은 향후 목표입니다.
+**질문, 이전 대화, 첨부 파일명과 내용이 검사나 마스킹 없이 외부 Modal로 전송됩니다.** 공개·합성 자료로만 사용하세요.
+
+## 대화와 첨부 파일
+
+- 클립 버튼으로 UTF-8 텍스트 파일을 여러 개 선택할 수 있습니다. 지원 확장자는 TXT, CSV, TSV, MD, LOG, JSON, XML, YAML, YML, HTML, CSS, JS, TS, PY, JAVA, SQL입니다. 브라우저에서 텍스트로 읽어 질문과 함께 보냅니다.
+- 완료된 질문과 답변은 새로고침해도 유지되며 첨부는 파일명으로 표시됩니다. 같은 쿠키를 쓰는 탭은 대화를 공유합니다. 한 번에 한 요청만 처리하며 실패한 요청은 대화에 남지 않습니다. **새 대화 시작**, 세션 만료 또는 서버 종료 시 내역이 사라집니다.
+- 후속 질문을 보내기 전에 기존 대화 본문(첨부 내용과 이전 요약 포함)을 JTokkit의 `o200k_base`로 계산합니다. 8,192토큰을 초과하면 오래된 6,144토큰씩 별도 모델 요청으로 요약합니다. 경계에 걸친 문자는 원문 쪽에 남겨 최근 2,048토큰 이상을 그대로 전달합니다. 화면의 대화 원문은 유지됩니다.
+- 요약에는 추가 추론 시간과 비용이 들며 세부 정보가 누락될 수 있습니다. 새 질문과 새 첨부는 압축하지 않습니다. 대화 형식과 답변을 포함해 vLLM의 16,384토큰 한도를 넘으면 요청이 실패할 수 있습니다.
 
 ## 시작과 종료 (Windows PowerShell)
 
@@ -55,7 +62,6 @@ python -X utf8 inference/run.py
 
 - 실행기가 배포된 Modal 앱을 조회하고 임시 프록시 토큰을 생성합니다. 기본 환경은 `main`이며 다른 환경은 실행 전 `$env:MODAL_ENVIRONMENT`로 지정합니다. RBAC 환경에서는 생성한 토큰에 해당 환경 접근 권한을 부여합니다. 토큰은 Java 프로세스에 환경 변수로 전달합니다.
 - 처음에는 CPU 컨테이너에서 모델을 전용 Volume에 받습니다. L4는 실제 질문 시 최대 한 장 할당되며 콜드 스타트로 첫 응답이 지연될 수 있습니다. 유휴 축소 설정은 60초입니다. 실행 중 GPU, CPU, 메모리와 저장소 등에 [Modal 요금](https://modal.com/pricing)이 적용될 수 있습니다.
-- 질문을 접수하면 오류가 나도 같은 세션에서 재전송하지 않습니다. 새로고침하면 답변은 사라지고 사용 상태는 유지됩니다. **새 대화 시작**으로 새 세션을 만듭니다. 같은 쿠키를 공유하는 탭은 한 세션입니다.
 
 ### 기존 실행기 종료 및 공통 비상 종료
 
@@ -75,8 +81,8 @@ python -m modal container list --app-id $appId --json
 ### 검증
 
 - [코드 작성 규칙과 서식 검사](docs/CODING_STYLE.md)에 언어별 기준, 개발 도구 설치와 자동 정리 명령을 정리했습니다.
-- 로컬 검증은 `.\gradlew.bat check`, `npm.cmd --prefix frontend test`, `python -X utf8 inference/test_dev.py`로 실행합니다. Java와 프론트엔드는 서식 검사도 실행합니다. 화면 테스트에는 Chrome이 필요합니다. 전원 테스트에서는 GPU를 임대하지 않습니다.
-- **실제 GPU 비용이 발생할 수 있는 테스트**는 빌드 후 `python -X utf8 inference/run.py --check`로 실행합니다. Chrome에서 한국어 예시 질문을 한 번 보내고 답변, 중복 차단, 새 대화를 확인한 뒤 자동 종료합니다.
+- 로컬 검증은 `.\gradlew.bat check`, `npm.cmd --prefix frontend test`, `python -X utf8 inference/test_dev.py`로 실행합니다. Java와 프론트엔드는 서식 검사도 실행합니다. Windows 화면 테스트는 Chrome이 없으면 Edge를 사용합니다. 전원 테스트에서는 GPU를 임대하지 않습니다.
+- **실제 GPU 비용이 발생할 수 있는 테스트**는 빌드 후 `python -X utf8 inference/run.py --check`로 실행합니다. 합성 CSV 첨부, 새로고침 복원, 후속 질문과 새 대화 초기화를 확인한 뒤 자동 종료합니다.
 
 ---
 
@@ -148,5 +154,11 @@ BeyondThatSea/
 - [x] `.gitignore` 작성 (Windows 11, Spring STS, IntelliJ IDEA, VS Code, Gradle, Python/Modal, 민감 설정 예외)
 - [x] Windows 11 Python 3.14 및 Modal CLI 인증 구성
 - [x] Modal L4에서 GPT-OSS-20B 구동, React → Spring Boot → vLLM 요청 및 SSE 응답 확인
-- [x] 로그인과 DB 없이 세션당 한 질문, 새 대화, 데스크톱·모바일 UI 검증
+- [x] HTTP 세션 기반 연속 대화, 대화 내역 압축, 텍스트 파일 첨부, 새 대화
 - [ ] Ollama / Modal 라우팅, DLP 가드레일, JPA/pgvector, Redis
+
+## TODO
+
+- [ ] 범용 업무용 시스템 프롬프트 작성 및 적용. 현재 앱은 시스템 메시지를 보내지 않습니다.
+- [ ] 한 번에 입력할 수 있는 글자 수와 첨부 용량, 전체 요청 토큰 한도 초과 시 처리 정책 설계 및 구현
+- [ ] AI 탈옥 방지를 위해 사용자 입력과 첨부 문서에서 탈옥 시도와 프롬프트 인젝션을 탐지하는 경량 분류 모델 도입 및 검증

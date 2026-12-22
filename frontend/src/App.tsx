@@ -1,8 +1,10 @@
 import {
+  memo,
   useCallback,
   useEffect,
   useRef,
   useState,
+  type ChangeEvent,
   type KeyboardEvent,
   type ReactNode,
   type SubmitEvent,
@@ -18,6 +20,7 @@ import {
   Languages,
   Lightbulb,
   Moon,
+  Paperclip,
   Plus,
   ShieldCheck,
   Sun,
@@ -26,7 +29,13 @@ import {
 import Markdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 
-import { ask, openSession, type Session } from './api'
+import {
+  ask,
+  openSession,
+  type Message,
+  type Question,
+  type Session,
+} from './api'
 import { Sailboat, Waves } from './Sea'
 
 const examples = [
@@ -98,42 +107,95 @@ function Header({ children }: { children?: ReactNode }) {
           </button>
         </div>
         <p>
-          대화마다 한 번만 질문할 수 있습니다. Enter로 전송하고 Shift + Enter로
-          줄을 바꿉니다.
+          Enter로 전송하고 Shift + Enter로 줄을 바꿉니다. TXT, CSV 등 UTF-8
+          텍스트 파일을 첨부할 수 있습니다.
         </p>
         <p>
-          질문은 Modal에서 실행되는 gpt-oss-20b 모델로 그대로 전송됩니다.
-          개인정보나 대외비는 입력하지 마세요.
+          대화 내역과 첨부 내용은 Modal에서 실행되는 gpt-oss-20b 모델로 그대로
+          전송됩니다. 개인정보나 대외비는 입력하지 마세요.
         </p>
         <p>
-          모델을 처음 시작할 때는 응답까지 시간이 걸릴 수 있습니다.
-          새로고침하거나 새 대화를 시작하면 이전 답변은 사라집니다.
+          모델을 처음 시작할 때는 응답까지 시간이 걸릴 수 있습니다. 완료된
+          대화는 새로고침해도 유지됩니다. 새 대화를 시작하거나 세션이 만료되면
+          삭제됩니다.
         </p>
       </dialog>
     </header>
   )
 }
 
+const extensions =
+  '.txt,.csv,.tsv,.md,.log,.json,.xml,.yaml,.yml,.html,.css,.js,.ts,.py,.java,.sql'.split(
+    ',',
+  )
+
+async function readAttachment(file: File) {
+  const content = new TextDecoder('utf-8', { fatal: true }).decode(
+    await file.arrayBuffer(),
+  )
+  return { name: file.name, content }
+}
+
 function Composer({
+  welcome,
+  waiting,
   onSend,
   disabled,
 }: {
-  onSend: (text: string) => void
+  welcome: boolean
+  waiting: boolean
+  onSend: (question: Question) => Promise<boolean>
   disabled: boolean
 }) {
   const input = useRef<HTMLTextAreaElement>(null)
+  const picker = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState('')
+  const [attachments, setAttachments] = useState<Question['attachments']>([])
+  const [reading, setReading] = useState(false)
+  const [fileError, setFileError] = useState('')
+  const canSend =
+    !disabled && !reading && (!!message.trim() || attachments.length > 0)
+
+  async function handleFiles(event: ChangeEvent<HTMLInputElement>) {
+    const files = Array.from(event.target.files ?? [])
+    event.target.value = ''
+    if (
+      files.some(
+        file => !extensions.some(ext => file.name.toLowerCase().endsWith(ext)),
+      )
+    ) {
+      setFileError('TXT, CSV 등 지원되는 텍스트 파일을 선택해 주세요.')
+      return
+    }
+    setFileError('')
+    setReading(true)
+    try {
+      const selected = await Promise.all(files.map(readAttachment))
+      setAttachments(current => [...current, ...selected])
+    } catch {
+      setFileError(
+        '파일을 읽지 못했습니다. UTF-8 형식으로 저장한 뒤 다시 첨부해 주세요.',
+      )
+    } finally {
+      setReading(false)
+    }
+  }
 
   useEffect(() => {
-    const textarea = input.current!
+    const textarea = input.current
+    if (!textarea) {
+      return
+    }
     textarea.style.height = 'auto'
     textarea.style.height = `${textarea.scrollHeight}px`
-  }, [message])
+  }, [message, waiting])
 
-  function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
+  async function handleSubmit(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (!disabled && message.length) {
-      onSend(message)
+    if (canSend && (await onSend({ message, attachments }))) {
+      setMessage('')
+      setAttachments([])
+      setFileError('')
     }
   }
 
@@ -151,11 +213,47 @@ function Composer({
     event.currentTarget.form?.requestSubmit()
   }
 
+  if (waiting) {
+    return null
+  }
   return (
     <>
-      <Sailboat />
-      <h1>무엇을 도와드릴까요?</h1>
+      {welcome && (
+        <>
+          <Sailboat />
+          <h1>무엇을 도와드릴까요?</h1>
+        </>
+      )}
       <form onSubmit={handleSubmit}>
+        <input
+          type="file"
+          multiple
+          hidden
+          ref={picker}
+          accept={extensions.join(',')}
+          onChange={handleFiles}
+        />
+        {attachments.length > 0 && (
+          <div className="attachments">
+            {attachments.map(({ name }, index) => (
+              <button
+                key={index}
+                type="button"
+                title={name}
+                aria-label={name + ' 삭제'}
+                onClick={() =>
+                  setAttachments(current =>
+                    current.filter((_, i) => i !== index),
+                  )
+                }
+              >
+                <Paperclip size={14} />
+                <span>{name}</span>
+                <X size={14} />
+              </button>
+            ))}
+          </div>
+        )}
         <textarea
           ref={input}
           aria-label="질문"
@@ -169,30 +267,37 @@ function Composer({
           <Box size={17} />
           <strong>gpt-oss-20b</strong>
           <span className="divider" />
-          대화당 질문 1회
           <button
-            className="send"
-            aria-label="질문 보내기"
-            disabled={disabled || !message}
+            type="button"
+            aria-label="파일 첨부"
+            disabled={reading}
+            onClick={() => picker.current?.click()}
           >
+            <Paperclip size={16} />
+            {reading ? '읽는 중' : '파일 첨부'}
+          </button>
+          <button className="send" aria-label="질문 보내기" disabled={!canSend}>
             <ArrowUp size={23} strokeWidth={2.4} />
           </button>
         </div>
       </form>
-      <div className="examples">
-        {examples.map(({ icon: Icon, title, color, prompt }) => (
-          <button
-            key={title}
-            onClick={() => {
-              setMessage(prompt)
-              input.current?.focus()
-            }}
-          >
-            <Icon color={color} size={17} />
-            {title}
-          </button>
-        ))}
-      </div>
+      {fileError && <p role="alert">{fileError}</p>}
+      {welcome && (
+        <div className="examples">
+          {examples.map(({ icon: Icon, title, color, prompt }) => (
+            <button
+              key={title}
+              onClick={() => {
+                setMessage(prompt)
+                input.current?.focus()
+              }}
+            >
+              <Icon color={color} size={17} />
+              {title}
+            </button>
+          ))}
+        </div>
+      )}
     </>
   )
 }
@@ -218,6 +323,62 @@ function CopyAnswer({ text }: { text: string }) {
   )
 }
 
+const ChatMessage = memo(function ChatMessage({
+  message,
+  waiting = false,
+}: {
+  message: Message
+  waiting?: boolean
+}) {
+  const { role, content, attachments } = message
+  if (role === 'user') {
+    return (
+      <div className="question">
+        {attachments.map((name, index) => (
+          <div className="file" key={index}>
+            <Paperclip size={15} />
+            {name}
+          </div>
+        ))}
+        {content}
+      </div>
+    )
+  }
+
+  return (
+    <>
+      <div className="byline">
+        <img src="/wave.svg" alt="" />
+        gpt-oss-20b
+      </div>
+      {waiting && !content && (
+        <div role="status" className="pending">
+          <span>답변을 준비하고 있습니다</span>
+          <small>모델을 처음 시작할 때는 몇 분이 걸릴 수 있습니다.</small>
+        </div>
+      )}
+      {content && (
+        <article aria-busy={waiting}>
+          <Markdown
+            remarkPlugins={[remarkGfm]}
+            components={{
+              img: ({ alt }) => <span>{alt}</span>,
+              a: ({ children, href }) => (
+                <a href={href} target="_blank" rel="noreferrer">
+                  {children}
+                </a>
+              ),
+            }}
+          >
+            {content}
+          </Markdown>
+        </article>
+      )}
+      {!waiting && content && <CopyAnswer text={content} />}
+    </>
+  )
+})
+
 function App({
   toolbar,
   available = true,
@@ -226,10 +387,12 @@ function App({
   available?: boolean
 }) {
   const [session, setSession] = useState<Session>()
-  const [question, setQuestion] = useState('')
+  const [question, setQuestion] = useState<Message>()
+  const [composerKey, setComposerKey] = useState(0)
   const [answer, setAnswer] = useState('')
   const [error, setError] = useState<string | null>(null)
-  const [waiting, setWaiting] = useState(false)
+  const waiting = !!question
+  const welcome = !waiting && !session?.messages.length
   const [loading, setLoading] = useState(false)
   const follow = useRef(true)
 
@@ -239,8 +402,9 @@ function App({
     try {
       const next = await openSession(previous)
       setSession(next)
-      setQuestion('')
-      setAnswer('')
+      if (previous) {
+        setComposerKey(key => key + 1)
+      }
     } catch {
       setError('세션에 연결하지 못했습니다. 페이지를 새로고침해 주세요.')
     } finally {
@@ -272,99 +436,91 @@ function App({
     if (follow.current) {
       window.scrollTo(0, document.documentElement.scrollHeight)
     }
-  }, [answer, waiting])
+  }, [answer, waiting, session])
 
-  async function send(message: string) {
-    if (!available || !session || session.used) {
-      return
+  async function send(request: Question) {
+    if (!available || !session || waiting) {
+      return false
     }
-    setSession({ ...session, used: true })
-    setWaiting(true)
-    setQuestion(message)
+    const userMessage: Message = {
+      role: 'user',
+      content: request.message,
+      attachments: request.attachments.map(file => file.name),
+    }
+    setQuestion(userMessage)
+    setAnswer('')
+    setError(null)
     follow.current = true
     try {
-      setError(
-        await ask(message, session.csrfToken, text =>
-          setAnswer(value => value + text),
-        ),
+      let content = ''
+      const failure = await ask(request, session.csrfToken, text => {
+        content += text
+        setAnswer(content)
+      })
+      if (failure) {
+        setError(failure)
+        return false
+      }
+      const reply: Message = { role: 'assistant', content, attachments: [] }
+      setSession(current =>
+        current === session
+          ? { ...session, messages: [...session.messages, userMessage, reply] }
+          : current,
       )
+      return true
     } catch {
       setError('서버 연결이 끊어졌습니다. 네트워크 상태를 확인해 주세요.')
+      return false
     } finally {
-      setWaiting(false)
+      setQuestion(undefined)
     }
   }
 
   return (
     <>
       <Header>{toolbar}</Header>
-      <main className={question ? 'thread' : 'welcome'}>
+      <main className={welcome ? 'welcome' : 'thread'}>
         {!toolbar && !session && !error && <p role="status">연결 중…</p>}
-        {!question && !session?.used && (session || toolbar) && (
+        {session?.messages.map((message, index) => (
+          <ChatMessage key={index} message={message} />
+        ))}
+        {question && (
+          <>
+            <ChatMessage message={question} />
+            <ChatMessage
+              waiting
+              message={{ role: 'assistant', content: answer, attachments: [] }}
+            />
+          </>
+        )}
+        {error && <p role="alert">{error}</p>}
+        {(session || toolbar) && (
           <Composer
+            key={composerKey}
+            welcome={welcome}
+            waiting={waiting}
             onSend={send}
             disabled={!available || !session || loading}
           />
         )}
-        {question ? (
-          <>
-            <div className="question">{question}</div>
-            <div className="byline">
-              <img src="/wave.svg" alt="" />
-              gpt-oss-20b
-            </div>
-            {waiting && !answer && (
-              <div role="status" className="pending">
-                <span>답변을 준비하고 있습니다</span>
-                <small>모델을 처음 시작할 때는 몇 분이 걸릴 수 있습니다.</small>
-              </div>
-            )}
-            {answer && (
-              <article aria-busy={waiting}>
-                <Markdown
-                  remarkPlugins={[remarkGfm]}
-                  components={{
-                    img: ({ alt }) => <span>{alt}</span>,
-                    a: ({ children, href }) => (
-                      <a href={href} target="_blank" rel="noreferrer">
-                        {children}
-                      </a>
-                    ),
-                  }}
-                >
-                  {answer}
-                </Markdown>
-              </article>
-            )}
-            {!waiting && answer && <CopyAnswer text={answer} />}
-          </>
-        ) : (
-          session?.used && (
-            <>
-              <Sailboat />
-              <h1>이 대화는 끝났습니다</h1>
-              <p>새 대화를 시작하면 다시 질문할 수 있습니다.</p>
-            </>
-          )
-        )}
-        {error && <p role="alert">{error}</p>}
-        {session?.used && !waiting && (
+        {session && !welcome && !waiting && (
           <button
-            className="primary"
+            className="restart"
             disabled={loading}
             onClick={() => connect(session)}
           >
-            <Plus size={18} />새 대화 시작
+            <Plus size={17} />새 대화 시작
           </button>
         )}
       </main>
       <footer>
         <ShieldCheck size={16} />
         <span>
-          질문은 외부 AI로 전송됩니다. 개인정보나 대외비는 입력하지 마세요.
+          대화와 첨부 내용은 외부 AI로 전송됩니다. 개인정보나 대외비는 입력하지
+          마세요.
         </span>
       </footer>
-      {!question && <Waves />}
+      {welcome && <Waves />}
     </>
   )
 }

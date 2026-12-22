@@ -22,7 +22,7 @@ test('개발 전원 확인, 취소, 시작, 질문 허용, 종료 확인', async
     })
   })
   await page.route('**/api/session', route =>
-    route.fulfill({ json: { used: false, csrfToken: 'mock' } }),
+    route.fulfill({ json: { messages: [], csrfToken: 'mock' } }),
   )
   await page.goto('http://127.0.0.1:5180')
   const enable = page.getByRole('button', { name: 'L4 켜기' })

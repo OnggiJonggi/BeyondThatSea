@@ -217,6 +217,33 @@ textarea::placeholder {
 .controls .divider {
   height: 12px;
 }
+.attachments {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.attachments button {
+  background: var(--soft);
+  max-width: 100%;
+  font-size: 14px;
+}
+.attachments span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 550;
+}
+.file svg,
+.attachments svg {
+  flex-shrink: 0;
+}
 .send,
 .primary {
   background: var(--accent);
@@ -270,7 +297,7 @@ footer svg {
 }
 
 .thread {
-  padding: 36px 0 40px;
+  padding: 36px 0 0;
   line-height: 1.8;
   overflow-wrap: anywhere;
 }
@@ -282,6 +309,9 @@ footer svg {
   width: fit-content;
   max-width: 88%;
   margin-left: auto;
+}
+.copy + .question {
+  margin-top: 24px;
 }
 .byline {
   margin: 32px 0 14px;
@@ -317,7 +347,7 @@ footer svg {
     opacity: 1;
   }
 }
-[role='alert'] {
+main [role='alert'] {
   color: var(--error);
 }
 article > :first-child {
@@ -366,8 +396,11 @@ article ol {
   font-size: 14px;
   margin-left: -8px;
 }
-.thread .primary {
+.restart {
   display: flex;
+  margin: 10px auto 0;
+  font-size: 14px;
+  color: var(--muted);
 }
 
 @media (max-width: 560px) {
