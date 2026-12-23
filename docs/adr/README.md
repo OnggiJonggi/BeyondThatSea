@@ -14,6 +14,6 @@
 | 번호 | 문서 | 상태 | 요약 |
 | --- | --- | --- | --- |
 | 0001 | [Java 25 버전 선택](0001-java-25-selection.md) | 확정 | 장시간 AI 추론·SSE 대기 처리를 위한 가상 스레드 핀닝 해소 및 라이브러리 호환성 기준 |
-| 0002 | [AI 대화 압축 전략 — 토큰 기반과 턴 기반](0002-conversation-compaction-strategy.md) | 설계 검토 | 압축 시점은 토큰 수, 압축 범위는 완전한 대화 턴 단위로 잡는 권장안과 현재 구현(`ChatHistory`)과의 차이 |
+| 0002 | [대화 원문 보관과 비동기 계층형 요약](0002-conversation-compaction-strategy.md) | 확정 | 답변 완료 시 미요약 원문이 8K 이상이면 가장 오래된 약 4K를 턴 단위로 비동기 요약 |
 | 0004 | [데이터베이스 선택 (PostgreSQL + pgvector)](0004-database-selection.md) | 확정 | 향후 영속화·사내 문서 검색(RAG) 대응 및 오픈소스 라이선스 기준 PostgreSQL + `pgvector` 채택 |
 | 0005 | [Flyway로 DB 변경 이력 관리](0005-flyway.md) | 확정 | 여러 환경에 버전별 SQL을 순서대로 적용하고 Git에서 변경 이력 검토 |

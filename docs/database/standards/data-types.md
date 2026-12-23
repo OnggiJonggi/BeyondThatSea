@@ -14,4 +14,4 @@
 | 참·거짓 | 두 상태만 있으면 `BOOLEAN NOT NULL`을 검토한다. |
 | 가변 구조 | 일반 컬럼으로 표현하기 어려운 가변 메타데이터에 한해 `JSONB`를 검토한다. |
 
-PK 타입은 ERD 작성 시 결정한다.
+[ERD v2](../erd/chat-v2.md)의 PK는 BIGINT IDENTITY로 통일한다.
