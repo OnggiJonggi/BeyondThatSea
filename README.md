@@ -9,6 +9,8 @@ React 채팅 화면에서 Spring Boot를 통해 Modal L4 한 장의 `openai/gpt-
 - [구현된 기능](docs/features.md): 연속 대화, 텍스트 파일 첨부, 대화 자동 요약, 개발용 L4 전원 제어 등 현재 기능과 제약
 - [TODO 및 향후 계획](docs/todo.md): 단기 과제, 로컬 Ollama·외부 Modal 하이브리드 라우팅, DLP, DB/캐시 확장 계획
 - [설계 결정 및 트레이드오프 (ADR)](docs/adr/README.md): Java 25 선정, 대화 압축 전략 등 주요 기술 결정 근거
+- [DB 설계 안내](docs/database/README.md)에서 PostgreSQL 명명 규칙과 용어 사전을 확인할 수 있습니다.
+- [언젠가 시도할 수도 있는 항목](docs/someday.md)은 일정과 구현 여부가 정해지지 않은 아이디어입니다.
 - 코드 작성 규칙과 서식 검사 명령은 로컬 공유 문서(`docs/AGENT-beyond/CODING_STYLE.md`)에서 관리합니다.
 
 ## 시작과 종료 (Windows PowerShell)
@@ -99,7 +101,9 @@ docker compose up -d
 BeyondThatSea/
 ├── docs/
 │   ├── adr/                      # 설계 결정 및 트레이드오프 (ADR)
+│   ├── database/                 # DB 설계 표준과 용어 사전
 │   ├── features.md               # 구현된 기능과 제약
+│   ├── someday.md                # 미확정 아이디어
 │   └── todo.md                   # TODO 및 향후 계획
 ├── frontend/                     # React UI, 개발용 GPU 제어 서버, 브라우저 테스트
 ├── inference/                    # Modal 앱 및 실행기
