@@ -1,6 +1,6 @@
 # ADR 0005. Flyway로 DB 변경 이력 관리
 
-- 상태 | 확정 (구현 예정)
+- 상태 | 확정 (V1 적용 경로 구성)
 - 결정일 | 2026-12-23
 
 ## 배경과 결정
@@ -13,7 +13,7 @@
 
 ## 적용 계획
 
-- 물리 ERD가 정해지면 최초 DDL부터 버전별 SQL을 작성한다. Spring Boot 기본 경로인 `src/main/resources/db/migration/`과 `V1__create_conversation.sql` 형태의 파일명을 우선 검토한다.
+- [V1](../../src/main/resources/db/migration/V1__create_chat_schema.sql)은 채팅 업무 테이블 6개를 생성한다. `db` 프로필에서 기본 스키마를 `beyond`로 지정한다. 후속 변경은 같은 디렉터리에 새 버전으로 추가한다.
 - [계정 권한](../database/standards/access.md)에 따라 스키마 변경 권한과 앱 실행 권한을 분리한다. 개발 시 기동 단계 실행, 운영 시 별도 배포 단계 실행과 JPA 매핑 검증은 구현 시 결정한다.
 - 빈 DB의 최초 구성, 기존 버전에서의 업그레이드, 재실행 시 중복 적용 여부를 검증한다. 백업과 복구 절차는 별도로 마련한다.
 

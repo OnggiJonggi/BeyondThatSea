@@ -4,6 +4,7 @@
 
 *.java text eol=lf
 *.gradle text eol=lf
+*.sql text eol=lf
 *.py text eol=lf
 *.toml text eol=lf
 frontend/**/*.ts text eol=lf

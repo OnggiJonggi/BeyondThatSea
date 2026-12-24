@@ -7,6 +7,10 @@
 | 대화 | `conversation` | 질문과 답변이 이어지는 한 대화 |
 | 회원 | `member` | 사내 AI 채팅을 이용하는 계정 |
 | 대화 턴 | `chat_turn` | 완료된 사용자 질문과 AI 답변 한 쌍 |
+| 현재 턴 | `current_turn_id` | 대화의 활성 경로를 끝내는 턴의 ID |
+| 이전 턴 | `previous_turn_id` | 현재 질문이 이어지는 직전 턴의 ID |
+| 수정 원본 턴 | `revised_from_turn_id` | 수정하거나 재생성하기 직전 질답의 ID |
+| 추론 요청 | `inference_request` | 답변 또는 요약 생성 시도 한 건 |
 | 채팅 메시지 | `chat_message` | 대화에서 한 주체가 보낸 개별 메시지 |
 | 세션 | `session` | 요청 간 상태를 유지하는 단위. 대화와의 대응 관계는 별도로 결정한다. |
 | 요약 | `summary` | 이전 대화의 내용을 압축한 결과 |

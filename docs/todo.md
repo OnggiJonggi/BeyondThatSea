@@ -30,10 +30,12 @@
 
 - [ ] `docker-compose.yml`로 `pgvector/pgvector:pg17` 실제 기동 및 `vector` 확장 활성화 검증
 - [x] [DB 설계 표준](database/README.md)에 사용자 질문과 AI 답변 전문 보관 원칙 확정
-- [x] [사내 AI 채팅 ERD v2](database/erd/chat-v2.md) 확정. 회원, 대화, 대화 턴, 텍스트 첨부, 계층형 요약을 관리한다.
-- [ ] 원문·요약·첨부 보존 기간과 영구 삭제 시점, 재생성 실패 정책 및 물리 ERD 확정
+- [x] [사내 AI 채팅 ERD v2](database/erd/chat.md) 확정. 회원, 대화, 대화 턴, 텍스트 첨부, 계층형 요약을 관리한다.
+- [x] [체이닝 물리 ERD](database/erd/chat-physical.md)와 [Flyway V1](../src/main/resources/db/migration/V1__create_chat_schema.sql) 작성. 무효 요약 물리 삭제와 추론 이력 보존, 임시 PostgreSQL 17 최초 구성·재실행 검증
+- [ ] 저장 서비스에서 연속 삭제·수정, 무효 요약과 상위 요약 삭제, 요약 중복 방지, 추론 결과 연결·실패 처리 검증. 원문·첨부와 요청 이력의 보존 기간 결정
 - [ ] [스키마와 계정 권한](database/standards/access.md)에 따라 전용 스키마와 역할을 구성하고 실행 계정의 업무 접근 및 DDL 차단 검증
-- [ ] 물리 ERD 확정 후 [Flyway](adr/0005-flyway.md) 연동 및 최초 마이그레이션 작성, 빈 DB 구성과 기존 DB 업그레이드 및 재실행 검증
+- [x] Flyway 스타터와 PostgreSQL 지원 모듈, JDBC 드라이버 추가 (DB 연결 시 `db` 프로필 사용)
+- [ ] Docker PostgreSQL에서 `db` 프로필 기동과 계정 분리 확인, 기존 DB의 [Flyway](adr/0005-flyway.md) 전환 검증
 - [ ] Spring Data JPA + PostgreSQL(`pgvector`) 연동 (대화 영속화, 사내 자료 벡터 임베딩 검색·RAG 기반)
 - [ ] Redis 도입 (세션·캐시)
 - [ ] 메시지 큐 기반 백프레셔·동시성 제어 및 통합 검증·배포용 `Dockerfile` 구성

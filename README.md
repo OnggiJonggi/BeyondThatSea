@@ -76,10 +76,18 @@ python -m modal container list --app-id $appId --json
 
 ### 로컬 PostgreSQL (`pgvector`)
 
-Docker Desktop 실행 후 루트에서 아래 명령으로 `pgvector/pgvector:pg17` 컨테이너를 기동할 수 있습니다. (현재 앱과의 DB 연동은 미구현)
+Docker Desktop 실행 후 루트에서 아래 명령으로 `pgvector/pgvector:pg17` 컨테이너를 기동할 수 있습니다.
 
 ```powershell
 docker compose up -d
+```
+
+기본 실행은 DB 없이 HTTP 세션을 사용합니다. `db` 프로필에서는 기동 시 Flyway가 [V1](src/main/resources/db/migration/V1__create_chat_schema.sql)을 적용하고 `beyond.flyway_schema_history`에 기록합니다. 채팅 영속화는 아직 구현 전입니다.
+
+신규 개발 DB에 연결할 때는 `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`를 설정합니다. [계정 분리](docs/database/standards/access.md) 시 `SPRING_FLYWAY_USER`와 `SPRING_FLYWAY_PASSWORD`에 마이그레이션 계정을 지정합니다. 이 계정이 `beyond` 스키마를 소유하거나 생성할 수 있어야 합니다. 기존 테이블이 있는 DB는 이력과 구조를 대조한 뒤 별도로 전환합니다.
+
+```powershell
+.\gradlew.bat bootRun --args="--spring.profiles.active=db"
 ```
 
 ## 검증

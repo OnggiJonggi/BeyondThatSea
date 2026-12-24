@@ -4,6 +4,7 @@
 
 - 테이블 간 참조에는 물리적 FK를 생성한다. 이름은 [명명 규칙](naming.md)을 따른다.
 - 물리 삭제의 기본 동작은 `ON DELETE RESTRICT`다. 자식이 부모와 생명주기를 완전히 공유하고 함께 삭제해도 되는 경우에만 `ON DELETE CASCADE`를 적용한다.
+- 요약 삭제 시 복합 FK의 `conversation_id`는 유지한다. `summary.parent_summary_id`와 `inference_request.summary_id`에만 `ON DELETE SET NULL (컬럼명)`을 적용한다.
 - [논리 삭제](deletion.md)는 행을 갱신하므로 FK 삭제 규칙이 실행되지 않는다. 부모가 논리 삭제되었을 때 자식의 조회와 복구 범위를 별도로 정한다.
 - 참조하는 쪽의 FK 인덱스는 조인과 조회 조건, 부모 삭제 시 참조 확인 비용, 기존 복합 인덱스를 검토해 결정한다.
 
