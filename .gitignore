@@ -112,9 +112,3 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .modal.toml
-
-### Local AI Context / Session Docs ###
-docs/AGENT-beyond/
-AGENTS.md
-agents.md
-!/AGENTS.md

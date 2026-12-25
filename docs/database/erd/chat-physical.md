@@ -2,7 +2,7 @@
 
 **Flyway V1** · PostgreSQL 17 · `beyond` 스키마 · 6개 테이블, 58개 컬럼 · [V1 마이그레이션](../../../src/main/resources/db/migration/V1__create_chat_schema.sql)
 
-[논리 ERD](chat.md)에서 마지막 질문만 수정한다는 정책을 유지한다. **수정에 성공하면 원본과 같은 이전 턴을 가리키는 새 질답을 저장한다.** 현재 대화는 `conversation.current_turn_id`에서 시작해 `previous_turn_id`를 따라 복원한다. 모델·공급자·턴 토큰 수는 결과에 연결된 `inference_request`에서 읽는다. 스키마는 V1에 포함되며 저장 서비스의 처리 절차는 구현 예정이다.
+[논리 ERD](chat.md)에서 마지막 질문만 수정한다는 정책을 유지한다. **수정에 성공하면 원본과 같은 이전 턴을 가리키는 새 질답을 저장한다.** 현재 대화는 `conversation.current_turn_id`에서 시작해 `previous_turn_id`를 따라 복원한다. 모델·공급자·턴 토큰 수는 결과에 연결된 `inference_request`에서 읽는다. [대화 저장 서비스](../README.md#대화-저장-서비스)는 V1에서 질답 저장과 수정·삭제에 따른 요약 정리를 처리한다. 요약 생성과 구간 중복 검사는 후속 과제다.
 
 ## 1. 테이블과 관계
 

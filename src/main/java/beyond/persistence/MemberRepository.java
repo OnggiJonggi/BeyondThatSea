@@ -9,4 +9,6 @@ public interface MemberRepository extends Repository<Member, Long> {
 
 	Optional<Member> findByLoginId(String loginId);
 
+	boolean existsByMemberIdAndMemberStatus(Long memberId, Member.MemberStatus memberStatus);
+
 }

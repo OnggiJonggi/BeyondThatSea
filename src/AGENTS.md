@@ -21,14 +21,14 @@
 
 - 기본 프로필은 DB 없이 실행한다. `db` 프로필은 Flyway 적용 후 Hibernate가 `ddl-auto=validate`로 매핑을 검증한다. Open Session in View는 끈다. 스키마 변경 시 엔티티와 `JpaMappingTests`를 함께 확인한다.
 - [저장 계층](../docs/database/README.md#저장-계층-사용-기준)은 필요한 Repository 메서드만 노출한다. 대화 조회는 회원 소유권과 삭제 상태를 확인하고, 턴·첨부·요약은 현재 끝점에서 이어지는 활성 경로를 사용한다.
-- 추론 중에는 DB 잠금을 유지하지 않는다. 결과를 반영할 때 짧은 트랜잭션에서 `lockActive`로 대화를 잠그고 끝점을 재확인한다. 턴, 첨부, 요청 결과, 끝점 변경과 무효 요약 정리를 함께 확정한다.
-- [삭제 정책](../docs/database/standards/deletion.md)에 따라 V1에서 물리 삭제는 무효 요약과 그 상위 요약에만 허용한다. `deleteWithAncestors`는 영속성 컨텍스트 전체를 비우므로 이후 사용할 엔티티는 다시 조회한다.
+- [대화 저장 서비스](../docs/database/README.md#대화-저장-서비스)를 API에 연결할 때 회원 ID는 인증 세션에서 얻는다. 화면에는 `transcript`를 사용하고 첨부 본문과 `Attempt`는 서버 내부에 둔다.
+- `begin`·`beginRevision`과 `complete`·`fail`은 각각 독립 트랜잭션이다. 추론을 포함한 호출 흐름 전체에 트랜잭션을 걸지 않는다.
+- 종료 시 대화(`lockActive`)와 요청(`lockOwnedAttempt`) 순으로 잠근다. 먼저 확정된 상태와 실제 실패 사유를 보존한다. 성공한 답변은 회원 상태, 대화 소유권·삭제 여부, 끝점과 변경 시각을 재확인한 뒤 반영한다.
+- 턴·첨부·요청 결과·끝점과 무효 요약 정리를 함께 확정한다. [삭제 정책](../docs/database/standards/deletion.md)에 따라 V1에서는 무효 요약과 그 상위 요약만 물리 삭제한다. 요약 삭제 쿼리는 영속성 컨텍스트를 비우므로 이후 필요한 엔티티를 다시 조회한다.
 
 ## 빌드·검증
 
-저장소 루트에서 Gradle Wrapper를 사용한다.
-
 - 서식 검사 및 적용은 `.\gradlew.bat checkFormat`, `.\gradlew.bat format`을 사용한다.
 - 테스트와 서식 검사는 `.\gradlew.bat check`로 실행한다.
-- 기본 검사는 DB 통합 테스트를 건너뛴다. JPA·Repository·권한을 변경하면 [격리 DB 검사 절차](../docs/database/README.md#jpa-매핑과-repository-검사)에 따라 업무 권한을 부여한 임시 PostgreSQL에서만 `BTS_TEST_ISOLATED_DB=true`를 설정하고 `.\gradlew.bat test --rerun --tests "beyond.persistence.*"`를 실행한다. 검사 후 환경 변수를 해제한다.
+- 기본 검사는 DB 통합 테스트를 건너뛴다. 저장 서비스·JPA·Repository·권한 변경 시 [격리 DB 검사 절차](../docs/database/README.md#jpa-매핑과-repository-검사)에 따라 임시 PostgreSQL에만 `BTS_TEST_ISOLATED_DB=true`를 설정하고 `.\gradlew.bat test --rerun --tests "beyond.persistence.*"`를 실행한다. 서비스 테스트는 실제로 커밋하므로 검사 후 환경 변수를 해제하고 임시 DB를 폐기한다.
 - 운영 JAR 검증 시 프론트엔드 빌드(`npm.cmd --prefix frontend run build`) 후 `.\gradlew.bat bootJar`를 실행한다.

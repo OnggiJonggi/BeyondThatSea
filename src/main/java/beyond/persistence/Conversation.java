@@ -1,6 +1,7 @@
 package beyond.persistence;
 
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -47,8 +48,8 @@ public class Conversation {
 	public Conversation(Long memberId, String title, Instant now) {
 		this.memberId = memberId;
 		this.title = title;
-		this.createdAt = now;
-		this.updatedAt = now;
+		this.createdAt = now.truncatedTo(ChronoUnit.MICROS);
+		this.updatedAt = createdAt;
 	}
 
 	public void moveHeadTo(ChatTurn turn, Instant now) {
@@ -58,7 +59,10 @@ public class Conversation {
 		}
 		currentTurnId = turn == null ? null : turn.getChatTurnId();
 		lastMessageAt = turn == null ? null : turn.getCreatedAt();
-		updatedAt = now;
+		// 끝점이 원래대로 돌아와도 진행 중인 추론이 변경을 감지하도록 DB 정밀도에서 단조 증가시킨다.
+		Instant previous = updatedAt.truncatedTo(ChronoUnit.MICROS);
+		Instant current = now.truncatedTo(ChronoUnit.MICROS);
+		updatedAt = current.isAfter(previous) ? current : previous.plus(1, ChronoUnit.MICROS);
 	}
 
 	public void markDeleted(Instant now) {
