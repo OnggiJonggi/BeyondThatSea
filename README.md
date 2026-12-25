@@ -11,7 +11,7 @@ React 채팅 화면에서 Spring Boot를 통해 Modal L4 한 장의 `openai/gpt-
 - [설계 결정 및 트레이드오프 (ADR)](docs/adr/README.md): Java 25 선정, 대화 압축 전략 등 주요 기술 결정 근거
 - [DB 설계 안내](docs/database/README.md)에서 PostgreSQL 명명 규칙과 용어 사전을 확인할 수 있습니다.
 - [언젠가 시도할 수도 있는 항목](docs/someday.md)은 일정과 구현 여부가 정해지지 않은 아이디어입니다.
-- 코드 작성 규칙과 서식 검사 명령은 로컬 공유 문서(`docs/AGENT-beyond/CODING_STYLE.md`)에서 관리합니다.
+- [공통 에이전트 지침](AGENTS.md), [백엔드](src/AGENTS.md), [프론트엔드](frontend/AGENTS.md), [추론](inference/AGENTS.md) 지침에서 작업 기준과 서식 검사 명령을 확인할 수 있습니다.
 
 ## 시작과 종료 (Windows PowerShell)
 
@@ -79,10 +79,12 @@ python -m modal container list --app-id $appId --json
 Docker Desktop 실행 후 루트에서 아래 명령으로 `pgvector/pgvector:pg17` 컨테이너를 기동할 수 있습니다.
 
 ```powershell
-docker compose up -d
+docker compose up -d --wait
 ```
 
-기본 실행은 DB 없이 HTTP 세션을 사용합니다. `db` 프로필에서는 기동 시 Flyway가 [V1](src/main/resources/db/migration/V1__create_chat_schema.sql)을 적용하고 `beyond.flyway_schema_history`에 기록합니다. 채팅 영속화는 아직 구현 전입니다.
+[로컬 DB 초기 구성과 권한 검사](docs/database/local-setup.md)에 따라 신규 DB는 계정 생성 → Flyway 실행 → 업무 권한 부여 순서로 준비합니다. 이미 구성한 DB는 검사만 실행할 수 있습니다.
+
+기본 실행은 DB 없이 HTTP 세션을 사용합니다. `db` 프로필에서는 기동 시 Flyway가 [V1](src/main/resources/db/migration/V1__create_chat_schema.sql)을 적용하고 `beyond.flyway_schema_history`에 기록합니다. 이어서 Hibernate가 업무 테이블 6개의 JPA 매핑을 검증합니다. 두 모드 모두 채팅은 HTTP 세션에 저장합니다.
 
 신규 개발 DB에 연결할 때는 `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`를 설정합니다. [계정 분리](docs/database/standards/access.md) 시 `SPRING_FLYWAY_USER`와 `SPRING_FLYWAY_PASSWORD`에 마이그레이션 계정을 지정합니다. 이 계정이 `beyond` 스키마를 소유하거나 생성할 수 있어야 합니다. 기존 테이블이 있는 DB는 이력과 구조를 대조한 뒤 별도로 전환합니다.
 
@@ -94,6 +96,7 @@ docker compose up -d
 
 - 로컬 검증(GPU 미임대): `.\gradlew.bat check`, `npm.cmd --prefix frontend test`, `python -X utf8 inference/test_dev.py`
   - Java와 프론트엔드는 서식 검사를 함께 실행합니다. Windows 화면 테스트는 Chrome이 없으면 Edge를 사용합니다.
+- 기본 Java 검사에서 건너뛰는 [JPA 매핑과 Repository 검사](docs/database/README.md#jpa-매핑과-repository-검사)는 폐기 가능한 PostgreSQL 17에서 별도로 실행합니다.
 - **실제 GPU 비용이 발생할 수 있는 검증:** 빌드 후 `python -X utf8 inference/run.py --check`를 실행합니다. 합성 CSV 첨부, 새로고침 복원, 후속 질문과 새 대화 초기화를 확인한 뒤 자동 종료합니다.
 
 ## 기술 스택
@@ -101,22 +104,31 @@ docker compose up -d
 - **Backend:** Java 25 (Gradle Toolchain), Spring Boot 4.2.1, Gradle 9.9.4 (Wrapper), JTokkit
 - **Frontend:** React, TypeScript, Vite
 - **Inference:** Modal, vLLM, OpenAI 호환 `/v1/chat/completions`
-- **Database (로컬 Compose):** PostgreSQL 17 (`pgvector/pgvector:pg17`)
+- **Database (로컬 Compose):** PostgreSQL 17 (`pgvector/pgvector:pg17`), Flyway, Spring Data JPA
 
 ## 프로젝트 구조 및 설정 규칙
 
 ```text
 BeyondThatSea/
+├── AGENTS.md                    # 공통 에이전트 지침
 ├── docs/
 │   ├── adr/                      # 설계 결정 및 트레이드오프 (ADR)
 │   ├── database/                 # DB 설계 표준과 용어 사전
+│   ├── architecture.md           # 서비스 아키텍처
+│   ├── deployment.md             # 배포 및 무중단 전환 설계
+│   ├── dlp.md                    # 외부 전송 정책 및 평가 설계
 │   ├── features.md               # 구현된 기능과 제약
+│   ├── inference.md              # 추론 모델 평가 기록
 │   ├── someday.md                # 미확정 아이디어
 │   └── todo.md                   # TODO 및 향후 계획
 ├── frontend/                     # React UI, 개발용 GPU 제어 서버, 브라우저 테스트
+│   └── AGENTS.md                 # 프론트엔드 작업 지침
 ├── inference/                    # Modal 앱 및 실행기
+│   └── AGENTS.md                 # 추론 작업 지침
 ├── gradle/wrapper/               # Gradle 9.9.4 Wrapper
+├── scripts/db/                   # 로컬 DB 계정 생성, 권한 부여 및 검사
 ├── src/
+│   ├── AGENTS.md                 # 백엔드 및 DB 작업 지침
 │   ├── main/
 │   │   ├── java/beyond/          # 애플리케이션 루트 패키지 (임시 그룹명 beyond)
 │   │   └── resources/

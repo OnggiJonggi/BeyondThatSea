@@ -7,7 +7,7 @@
 - React 채팅 UI에서 Spring Boot를 통해 Modal L4 한 장의 `openai/gpt-oss-20b`(vLLM, OpenAI 호환 `/v1/chat/completions`)와 연속 대화를 주고받습니다.
 - 답변은 SSE(Server-Sent Events)로 실시간 스트리밍하며 Markdown으로 렌더링합니다.
 - 로그인과 DB 없이 HTTP 세션(`SameSite=Strict`, 쿠키 기반)에 대화를 유지합니다.
-- 선택적으로 `db` 프로필을 사용하면 기동 시 Flyway가 [채팅 스키마 V1](database/erd/chat-physical.md)을 준비합니다. 이 프로필에서도 현재 채팅은 HTTP 세션에 저장됩니다.
+- `db` 프로필에서는 기동 시 Flyway가 [채팅 스키마 V1](database/erd/chat-physical.md)을 준비하고 Hibernate가 JPA 매핑을 검증합니다. 이 프로필에서도 현재 채팅은 HTTP 세션에 저장됩니다.
 - 완료된 질문과 답변은 새로고침해도 복원되며, 같은 쿠키를 쓰는 탭은 대화를 공유합니다.
 - 세션당 한 번에 한 요청만 처리하며, 실패한 요청은 대화 내역에 남기지 않습니다.
 - **새 대화 시작**, 세션 만료 또는 서버 종료 시 세션과 대화 내역이 초기화됩니다.
@@ -42,4 +42,6 @@
 
 ## 6. 로컬 PostgreSQL(`pgvector`) 구성
 
-- `docker-compose.yml`: 로컬 개발용 `pgvector/pgvector:pg17` 컨테이너 구동 설정(`127.0.0.1:5432` 바인딩, 영속 볼륨 `postgres_data`, `pg_isready` 헬스체크, 환경 변수 기본값)을 제공합니다. Spring Boot와의 JPA/DB 연동은 아직 구현하지 않았습니다.
+- `docker-compose.yml`은 로컬 개발용 `pgvector/pgvector:pg17` 컨테이너 구동 설정(`127.0.0.1:5432` 바인딩, 영속 볼륨 `postgres_data`, `pg_isready` 헬스체크, 환경 변수 기본값)을 제공합니다.
+- [JPA 엔티티](../src/main/java/beyond/persistence)는 업무 테이블 6개의 58개 컬럼을 매핑합니다. Hibernate는 테이블을 변경하지 않으며 필수 매핑 컬럼이 없으면 기동에 실패합니다.
+- [Repository](database/README.md#저장-계층-사용-기준)는 회원별 활성 대화 경로와 첨부·요약 조회, 무효 요약과 상위 요약 삭제, 추론 시도별 결과 기록을 지원합니다. 채팅 API에는 아직 연결하지 않았습니다.

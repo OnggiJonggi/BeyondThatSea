@@ -14,7 +14,8 @@
 ## 적용 계획
 
 - [V1](../../src/main/resources/db/migration/V1__create_chat_schema.sql)은 채팅 업무 테이블 6개를 생성한다. `db` 프로필에서 기본 스키마를 `beyond`로 지정한다. 후속 변경은 같은 디렉터리에 새 버전으로 추가한다.
-- [계정 권한](../database/standards/access.md)에 따라 스키마 변경 권한과 앱 실행 권한을 분리한다. 개발 시 기동 단계 실행, 운영 시 별도 배포 단계 실행과 JPA 매핑 검증은 구현 시 결정한다.
+- [계정 권한](../database/standards/access.md)에 따라 스키마 변경 권한과 앱 실행 권한을 분리한다. 개발 환경에서는 `db` 프로필로 기동할 때 Flyway 실행 후 Hibernate가 `ddl-auto=validate`로 매핑을 확인한다. DDL 변경은 Flyway에만 맡긴다. 운영 환경의 별도 배포 단계 실행 여부는 배포 시 결정한다.
+- 대화 끝점과 턴, 상위 요약처럼 순환하거나 재귀적인 관계는 엔티티에 외래 키 ID로 매핑한다. 경로를 읽을 때 객체 그래프 전체가 로딩되지 않도록 조회 범위를 저장 계층에서 결정한다. 복합 외래 키와 트리거는 V1이 관리하며, 요청 처리 중 영속성 컨텍스트를 열어 두는 Open Session in View는 사용하지 않는다.
 - 빈 DB의 최초 구성, 기존 버전에서의 업그레이드, 재실행 시 중복 적용 여부를 검증한다. 백업과 복구 절차는 별도로 마련한다.
 
 참고 문서는 [Flyway 버전별 마이그레이션](https://documentation.red-gate.com/flyway/flyway-concepts/migrations/versioned-migrations)과 [Spring Boot 초기화 가이드](https://docs.spring.io/spring-boot/how-to/data-initialization.html)다.
