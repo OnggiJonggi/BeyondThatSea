@@ -2,10 +2,17 @@
 
 import subprocess
 import time
+from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import Any
 from urllib.request import urlopen
 
 import modal
+
+AsgiMessage = dict[str, Any]
+AsgiReceive = Callable[[], Awaitable[AsgiMessage]]
+AsgiSend = Callable[[AsgiMessage], Awaitable[None]]
+AsgiApp = Callable[[AsgiMessage, AsgiReceive, AsgiSend], Awaitable[None]]
 
 APP_NAME = "beyond-that-sea-gpt-oss"
 MODEL = "openai/gpt-oss-20b"
@@ -52,10 +59,12 @@ def prepare() -> str:
 
 @app.function(image=downloader, max_containers=1, scaledown_window=5)
 @modal.asgi_app(requires_proxy_auth=True)
-def ready():
+def ready() -> AsgiApp:
     """L4를 기동하지 않고 새 프록시 토큰의 유효성을 확인한다."""
 
-    async def probe(scope, receive, send) -> None:
+    async def probe(
+        scope: AsgiMessage, receive: AsgiReceive, send: AsgiSend
+    ) -> None:
         if scope["type"] == "http":
             await send({"type": "http.response.start", "status": 204, "headers": []})
             await send({"type": "http.response.body", "body": b""})
@@ -68,7 +77,7 @@ def ready():
     return probe
 
 
-def wait_for_engine(process: subprocess.Popen) -> None:
+def wait_for_engine(process: subprocess.Popen[bytes]) -> None:
     deadline = time.monotonic() + ENGINE_STARTUP_TIMEOUT_SECONDS
     while time.monotonic() < deadline:
         if process.poll() is not None:

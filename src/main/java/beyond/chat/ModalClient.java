@@ -5,16 +5,16 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Stream;
 
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
-
-import lombok.extern.slf4j.Slf4j;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -24,9 +24,11 @@ class ModalClient {
 
 	private static final Duration CONNECT_TIMEOUT = Duration.ofSeconds(20);
 
-	private static final Duration REQUEST_TIMEOUT = Duration.ofMinutes(5);
-
 	private static final int MAX_RESULT_REDIRECTS = 2;
+
+	private static final int SUMMARY_MAX_TOKENS = 1024;
+
+	private static final int ANSWER_MAX_TOKENS = 2048;
 
 	private static final String DATA_PREFIX = "data:";
 
@@ -40,12 +42,23 @@ class ModalClient {
 
 	private final String secret;
 
+	private final String model;
+
+	private final Duration requestTimeout;
+
 	ModalClient(ObjectMapper json, @Value("${modal.base-url}") String baseUrl, @Value("${modal.key}") String key,
-			@Value("${modal.secret}") String secret) {
+			@Value("${modal.secret}") String secret, @Value("${modal.model:openai/gpt-oss-20b}") String model,
+			@Value("${modal.request-timeout:5m}") Duration requestTimeout) {
 		this.json = json;
 		this.baseUrl = baseUrl;
 		this.key = key;
 		this.secret = secret;
+		this.model = model;
+		this.requestTimeout = requestTimeout;
+	}
+
+	String model() {
+		return model;
 	}
 
 	String summarize(List<ChatMessage> history) throws IOException, InterruptedException {
@@ -54,7 +67,7 @@ class ModalClient {
 				사용자 요구사항, 첨부 자료의 핵심 정보, 결정 사항, 수치, 미해결 질문을 보존해 주세요.
 				""" + json.writeValueAsString(history);
 		var summary = new StringBuilder();
-		stream(List.of(new ChatMessage("user", prompt)), 1024, summary::append);
+		stream(List.of(new ChatMessage("user", prompt)), SUMMARY_MAX_TOKENS, summary::append);
 		if (summary.toString().isBlank()) {
 			throw new IOException("요약 누락");
 		}
@@ -62,7 +75,7 @@ class ModalClient {
 	}
 
 	void stream(List<ChatMessage> messages, TokenSink sink) throws IOException, InterruptedException {
-		stream(messages, 2048, sink);
+		stream(messages, ANSWER_MAX_TOKENS, sink);
 	}
 
 	private void stream(List<ChatMessage> messages, int maxTokens, TokenSink sink)
@@ -70,8 +83,8 @@ class ModalClient {
 		if (baseUrl.isBlank() || key.isBlank() || secret.isBlank()) {
 			throw new IllegalStateException("Modal 연결 설정 누락");
 		}
-		var body = Map.of("model", "openai/gpt-oss-20b", "messages", messages, "reasoning_effort", "low", "max_tokens",
-				maxTokens, "stream", true);
+		var body = Map.of("model", model, "messages", messages, "reasoning_effort", "low", "max_tokens", maxTokens,
+				"stream", true);
 		var response = sendCompletionRequest(json.writeValueAsBytes(body));
 		try (var lines = response.body()) {
 			if (response.statusCode() != HttpStatus.OK.value()) {
@@ -113,8 +126,8 @@ class ModalClient {
 
 	private HttpResponse<Stream<String>> sendCompletionRequest(byte[] body) throws IOException, InterruptedException {
 		URI endpoint = URI.create(baseUrl).resolve("/v1/chat/completions");
-		long deadline = System.nanoTime() + REQUEST_TIMEOUT.toNanos();
-		var request = authorizedRequest(endpoint).timeout(REQUEST_TIMEOUT)
+		long deadline = System.nanoTime() + requestTimeout.toNanos();
+		var request = authorizedRequest(endpoint).timeout(requestTimeout)
 			.header("Content-Type", "application/json")
 			.POST(HttpRequest.BodyPublishers.ofByteArray(body))
 			.build();
@@ -125,9 +138,12 @@ class ModalClient {
 			response.body().close();
 			String location = response.headers().firstValue("Location").orElse("");
 			URI result = location.startsWith("?") ? URI.create(endpoint + location) : endpoint.resolve(location);
-			Duration remaining = Duration.ofNanos(deadline - System.nanoTime());
-			if (!isResultUri(endpoint, result) || !remaining.isPositive()) {
+			if (!isResultUri(endpoint, result)) {
 				throw new IOException("Modal 결과 조회 불가");
+			}
+			Duration remaining = Duration.ofNanos(deadline - System.nanoTime());
+			if (!remaining.isPositive()) {
+				throw new HttpTimeoutException("Modal 요청 시간 초과");
 			}
 			var poll = authorizedRequest(result).timeout(remaining).GET().build();
 			response = http.send(poll, HttpResponse.BodyHandlers.ofLines());

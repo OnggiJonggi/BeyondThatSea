@@ -55,21 +55,26 @@ class ConversationServiceTests {
 
 	private static final FileInput SECOND = new FileInput("a.txt", "둘째 파일");
 
-	@Autowired
-	private ConversationService service;
+	private final ConversationService service;
 
-	@Autowired
-	private EntityManager entityManager;
+	private final EntityManager entityManager;
 
-	@Autowired
-	private TransactionTemplate transactions;
+	private final TransactionTemplate transactions;
 
-	@Autowired
-	private JdbcTemplate jdbc;
+	private final JdbcTemplate jdbc;
 
 	private Long memberId;
 
 	private Long conversationId;
+
+	@Autowired
+	ConversationServiceTests(ConversationService service, EntityManager entityManager, TransactionTemplate transactions,
+			JdbcTemplate jdbc) {
+		this.service = service;
+		this.entityManager = entityManager;
+		this.transactions = transactions;
+		this.jdbc = jdbc;
+	}
 
 	@BeforeEach
 	void createConversation() {
@@ -130,7 +135,7 @@ class ConversationServiceTests {
 		var question = new Question("질문", List.of());
 		assertThatThrownBy(() -> service.load(other, conversationId)).isInstanceOf(NoSuchElementException.class);
 		assertThatThrownBy(() -> service.transcript(other, conversationId)).isInstanceOf(NoSuchElementException.class);
-		assertThatThrownBy(() -> service.begin(other, conversationId, question, MODEL, MODAL))
+		assertThatThrownBy(() -> service.begin(other, conversationId, first, question, MODEL, MODAL))
 			.isInstanceOf(NoSuchElementException.class);
 		assertThatThrownBy(() -> service.beginRevision(other, conversationId, first, question, List.of(), MODEL, MODAL))
 			.isInstanceOf(NoSuchElementException.class);
@@ -469,7 +474,8 @@ class ConversationServiceTests {
 	}
 
 	private Attempt begin(String text, FileInput... files) {
-		return service.begin(memberId, conversationId, new Question(text, List.of(files)), MODEL, MODAL);
+		return service.begin(memberId, conversationId, load().headId(), new Question(text, List.of(files)), MODEL,
+				MODAL);
 	}
 
 	private Attempt revise(Long target, Long removed) {

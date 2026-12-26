@@ -13,7 +13,7 @@ DB 설계와 SQL 작성 전 [명명 규칙](standards/naming.md), [표준 용어
 ```powershell
 $env:BTS_TEST_ISOLATED_DB = 'true'
 try {
-    .\gradlew.bat test --rerun --tests "beyond.persistence.*"
+    .\gradlew.bat test --rerun --tests "beyond.persistence.*" --tests "beyond.chat.DbChat*"
 } finally {
     Remove-Item Env:BTS_TEST_ISOLATED_DB
 }
@@ -25,6 +25,7 @@ Hibernate의 기동 검증과 별도로 V1의 업무 테이블 및 컬럼 목록
 
 ### 저장 계층 사용 기준
 
+- 로그인 기록은 활성 회원에 한해 `last_login_at`과 `updated_at`만 갱신한다. 갱신된 행이 없으면 인증 세션을 발급하지 않는다.
 - 대화 조회에는 인증된 회원 ID와 대화 ID를 함께 전달한다. 턴, 첨부, 최상위 요약은 [활성 경로](erd/chat-physical.md#3-활성-경로-조회)에 한정한다. 삭제된 조상으로 경로가 끊기면 결과가 비므로 대화 끝점이 있는 경우 저장 서비스가 정합성을 확인해야 한다.
 - 변경 트랜잭션에서 `lockActive`로 대화를 먼저 잠근다. 관리 상태의 엔티티 변경은 JPA가 반영한다. 일반 테이블에는 물리 삭제 메서드를 제공하지 않는다.
 - 무효 요약을 정하는 책임은 저장 서비스에 있다. 마지막 질문 수정과 연속 삭제에는 `deleteEndingAtWithAncestors`를 사용한다. 변경 구간이 항상 끝점을 포함하므로 이 구간에 걸친 활성 요약은 그 안에서 끝난다. 지정한 요약을 삭제하는 `deleteWithAncestors`와 마찬가지로 상위 요약까지 삭제하고 FK 변경을 반영하기 위해 영속성 컨텍스트 전체를 비운다. 다른 변경을 마친 뒤 호출하거나 이후 필요한 엔티티를 다시 읽는다.
@@ -34,17 +35,17 @@ Hibernate의 기동 검증과 별도로 V1의 업무 테이블 및 컬럼 목록
 [`ConversationService`](../../src/main/java/beyond/persistence/ConversationService.java)는 `db` 프로필 전용이다. [통합 테스트](../../src/test/java/beyond/persistence/ConversationServiceTests.java)는 위 격리 DB 검사에 포함된다. 요청 간 경합과 롤백을 검증하기 위해 별도 트랜잭션에서 합성 데이터를 실제로 커밋한다. 검사 후 임시 DB를 폐기한다.
 
 1. 인증 세션에서 얻은 회원 ID로 대화를 생성하거나 조회한다. 화면용 `transcript`는 첨부 ID와 파일명만 읽는다. 모델용 이력은 첨부 본문을 포함하므로 브라우저에 전달하거나 로그로 남기지 않는다.
-2. `begin` 또는 `beginRevision`이 추론 시도를 등록한다. 반환된 `Attempt`는 서버 내부에서만 유지한다. 수정 시 `history()`는 마지막 질답을 제외하고 `question()`은 남겨 둔 첨부 다음에 새 첨부를 담는다. 시도 등록과 종료 메서드는 각각 독립적으로 커밋하므로 호출부에서 외부 트랜잭션이나 대화 잠금을 유지하지 않는다.
+2. `begin`과 `beginRevision`은 대화를 잠근 뒤 화면에서 본 끝점과 현재 끝점이 일치할 때만 추론 시도를 등록한다. 빈 대화의 예상 끝점은 `null`이다. 반환된 `Attempt`는 서버 내부에서만 유지한다. 수정 시 `history()`는 마지막 질답을 제외하고 `question()`은 남겨 둔 첨부 다음에 새 첨부를 담는다. 시도 등록과 종료 메서드는 각각 독립적으로 커밋하므로 호출부에서 외부 트랜잭션이나 대화 잠금을 유지하지 않는다.
 3. 추론은 트랜잭션 밖에서 수행한다. 성공 시 `complete`에 답변, 이번 질문·첨부·답변만의 토큰 수, 단조 시계로 측정한 소요 시간(ms)을 전달한다. 실패·취소·시간 초과에는 `fail`을 호출한다. 두 메서드 모두 최종 요청 상태를 반환하며 먼저 확정된 결과를 덮어쓰지 않는다.
 4. 완료 시 대화와 요청을 순서대로 잠근다. 성공한 답변은 회원이 비활성화되거나 대화가 삭제된 경우, 끝점 또는 변경 시각이 달라진 경우에 `CANCELLED`로 처리한다. 명시적인 실패와 시간 초과는 실제 종료 사유를 유지한다. 시스템 시계가 역행해도 요청 종료 시각은 시작 시각보다 앞서지 않는다. 질답·첨부·성공 요청·끝점·무효 요약 정리는 함께 확정한다.
-5. `deleteFrom`은 예상 끝점부터 지정한 턴까지 활성 경로를 따라 논리 삭제한다. `deleteConversation`은 대화 자체만 논리 삭제한다. 요약 생성과 채팅 API 연동은 [후속 과제](../todo.md)다.
+5. `deleteFrom`은 예상 끝점부터 지정한 턴까지 활성 경로를 따라 논리 삭제한다. `deleteConversation`은 대화 자체만 논리 삭제한다. 비동기 계층형 요약 생성은 [후속 과제](../todo.md)다.
 
 ## 확정 범위
 
 - 사용자 질문과 AI 답변은 DB에 전문을 보관한다. 추론용 요약을 생성해도 원문을 대체하거나 삭제하지 않는다. 원문을 다시 조회하고 요약을 재생성할 수 있도록 한다.
 - [계층형 요약](../adr/0002-conversation-compaction-strategy.md)을 채택한다. 각 요약이 포괄하는 원문 구간과 하위 요약의 관계를 설계에 반영한다.
 
-[체이닝 물리 ERD](erd/chat-physical.md)와 [Flyway V1](../../src/main/resources/db/migration/V1__create_chat_schema.sql)이 현재 스키마 기준이다. 최초 마이그레이션의 [설계·검증 기록](flyway-v1-validation.md)을 참고한다. 앱의 대화 저장은 아직 HTTP 세션을 사용한다.
+[체이닝 물리 ERD](erd/chat-physical.md)와 [Flyway V1](../../src/main/resources/db/migration/V1__create_chat_schema.sql)이 현재 스키마 기준이다. 최초 마이그레이션의 [설계·검증 기록](flyway-v1-validation.md)을 참고한다. 기본 모드는 HTTP 세션에 대화를 저장하고 `db` 모드는 PostgreSQL에 저장한다.
 
 - 시간은 Java에서 관리하고 한국 시간대를 기준으로 한다. 논리 삭제가 기본이며, 서버에 저장된 비텍스트 바이너리 첨부 파일을 명시적으로 제거하는 경우 [물리 삭제를 우선한다](standards/deletion.md).
 - 대화마다 마지막 사용자 질문 한 건만 수정하도록 한다. 첨부 텍스트는 질문과 분리하고 논리 삭제한다. 수정 시 마지막 답변만 재생성한다.

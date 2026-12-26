@@ -22,13 +22,11 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
-
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.ObjectMapper;
 
@@ -53,9 +51,11 @@ class ChatIntegrationTests {
 
 	private final ConcurrentLinkedQueue<URI> polls = new ConcurrentLinkedQueue<>();
 
-	private volatile String redirect;
-
 	private final CountDownLatch received = new CountDownLatch(1);
+
+	private String chatVersion = "anonymous";
+
+	private volatile String redirect;
 
 	private volatile CountDownLatch resume = new CountDownLatch(0);
 
@@ -149,7 +149,7 @@ class ChatIntegrationTests {
 		assertThat(response.headers().firstValue("Content-Type").orElse("")).startsWith("text/event-stream");
 		assertThat(response.body()).contains("event:token\ndata: {\"text\":\"안녕\"}\n\n")
 			.contains("event:token\ndata: {\"text\":\" 하세요\\n\"}\n\n")
-			.endsWith("event:done\ndata: {}\n\n")
+			.contains("event:done\ndata: {\"chatVersion\":")
 			.doesNotContain("private", "test-secret");
 		assertThat(calls).hasSize(1);
 		var body = calls.element();
@@ -158,6 +158,15 @@ class ChatIntegrationTests {
 		assertThat(body.get("messages").size()).isEqualTo(1);
 		assertThat(body.at("/messages/0/role").asString()).isEqualTo("user");
 		assertThat(body.at("/messages/0/content").asString()).isEqualTo(QUESTION);
+	}
+
+	@Test
+	void rejectsStaleTabWithoutSendingAnotherQuestionToModel() throws Exception {
+		String csrf = session().get("csrfToken").asString();
+		var stale = chat(csrf);
+		assertThat(send(chat(csrf)).body()).contains("event:done");
+		assertThat(send(stale).statusCode()).isEqualTo(409);
+		assertThat(calls).hasSize(1);
 	}
 
 	@Test
@@ -301,7 +310,9 @@ class ChatIntegrationTests {
 	}
 
 	private HttpResponse<String> send(HttpRequest request) throws IOException, InterruptedException {
-		return browser.send(request, BodyHandlers.ofString());
+		var response = browser.send(request, BodyHandlers.ofString());
+		chatVersion = ChatTestVersion.read(json, response, chatVersion);
+		return response;
 	}
 
 	private JsonNode session() throws IOException, InterruptedException {
@@ -316,6 +327,7 @@ class ChatIntegrationTests {
 
 	private HttpRequest chat(String token, Map<String, ?> question) {
 		return request("/api/chat").header("Content-Type", "application/json")
+			.header("X-Chat-Version", chatVersion)
 			.header("X-CSRF-TOKEN", token)
 			.POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(question)))
 			.build();

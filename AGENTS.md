@@ -2,11 +2,11 @@
 
 ## 프로젝트 개요
 
-BeyondThatSea는 사내 데이터의 외부 반출 통제를 목표로 하는 하이브리드 AI 채팅 서비스다. 현재 기능과 실행 방법은 [README](README.md)와 [기능 문서](docs/features.md)를 참고한다.
+BeyondThatSea는 사내 데이터의 외부 반출 통제를 목표로 하는 하이브리드 AI 채팅 서비스다. 실행 방법은 [README](README.md)를 참고한다.
 
 | 작업 영역 | 지침 |
 | --- | --- |
-| 백엔드(Java 25, Spring Boot)·Gradle·Flyway·DB 초기 구성(`scripts/db/`) | [src/AGENTS.md](src/AGENTS.md) |
+| 백엔드 (Java 25, Spring Boot)·Gradle·Flyway·DB 초기 구성(`scripts/db/`) | [src/AGENTS.md](src/AGENTS.md) |
 | 프론트엔드 (React, TypeScript, Vite) | [frontend/AGENTS.md](frontend/AGENTS.md) |
 | 추론 및 실행기 (Python, Modal, vLLM) | [inference/AGENTS.md](inference/AGENTS.md) |
 

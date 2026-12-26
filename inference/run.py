@@ -5,8 +5,10 @@ import os
 import socket
 import subprocess
 import time
+from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Protocol
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 from uuid import uuid4
@@ -14,6 +16,11 @@ from uuid import uuid4
 import modal
 
 from app import APP_NAME
+
+
+class ProxyToken(Protocol):
+    token_id: str
+    token_secret: str
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL_URL = "http://127.0.0.1:8080"
@@ -34,13 +41,13 @@ def deployment_id() -> str:
         ) from error
 
 
-def proxy_request(url: str, token) -> Request:
+def proxy_request(url: str, token: ProxyToken) -> Request:
     return Request(
         url, headers={"Modal-Key": token.token_id, "Modal-Secret": token.token_secret}
     )
 
 
-def check_proxy(token) -> None:
+def check_proxy(token: ProxyToken) -> None:
     request = proxy_request(ready.get_web_url(), token)
     for attempt in range(10):
         try:
@@ -56,7 +63,7 @@ def check_proxy(token) -> None:
             time.sleep(3)
 
 
-def wait_for_spring(server: subprocess.Popen) -> None:
+def wait_for_spring(server: subprocess.Popen[bytes]) -> None:
     for _ in range(90):
         if server.poll() is not None:
             raise RuntimeError("Spring Boot failed to start.")
@@ -69,7 +76,9 @@ def wait_for_spring(server: subprocess.Popen) -> None:
 
 
 @contextmanager
-def spring_server(jar: Path, url: str):
+def spring_server(
+    jar: Path, url: str
+) -> Iterator[tuple[subprocess.Popen[bytes], ProxyToken]]:
     tokens = modal.Workspace.from_context().proxy_tokens
     name = f"beyond-that-sea-{uuid4().hex[:8]}"
     print(f"Temporary proxy token name: {name}", flush=True)

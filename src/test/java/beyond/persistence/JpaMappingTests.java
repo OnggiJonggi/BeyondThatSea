@@ -1,5 +1,6 @@
 package beyond.persistence;
 
+import java.util.Arrays;
 import java.util.List;
 
 import jakarta.persistence.Column;
@@ -36,7 +37,7 @@ class JpaMappingTests {
 			Class<?> type = entity.getJavaType();
 			Table table = type.getAnnotation(Table.class);
 			assertThat(table.schema()).isEqualTo("beyond");
-			return java.util.Arrays.stream(type.getDeclaredFields())
+			return Arrays.stream(type.getDeclaredFields())
 				.filter(field -> field.isAnnotationPresent(Column.class))
 				.map(field -> table.name() + "." + field.getAnnotation(Column.class).name());
 		}).toList();

@@ -7,15 +7,14 @@ import java.util.List;
 import com.knuddels.jtokkit.Encodings;
 import com.knuddels.jtokkit.api.Encoding;
 import com.knuddels.jtokkit.api.EncodingType;
-import org.springframework.stereotype.Component;
-
 import lombok.RequiredArgsConstructor;
+import org.springframework.stereotype.Component;
 
 @Component
 @RequiredArgsConstructor
 class ChatHistory {
 
-	private static final int HISTORY_LIMIT = 8192;
+	private static final int HISTORY_LIMIT_TOKENS = 8192;
 
 	private static final int RECENT_TOKENS = 2048;
 
@@ -23,13 +22,15 @@ class ChatHistory {
 
 	private final ModalClient modal;
 
+	static int countTokens(String text) {
+		return ENCODING.countTokensOrdinary(text);
+	}
+
 	List<ChatMessage> prepare(List<ChatMessage> history, ChatMessage question)
 			throws IOException, InterruptedException {
 		var messages = new ArrayList<>(history);
 		// 새 질문은 압축 대상에서 제외하고, 한 번에 여러 구간이 쌓인 경우 순서대로 요약한다.
-		while (messages.stream()
-			.mapToInt(message -> ENCODING.countTokensOrdinary(message.content()))
-			.sum() > HISTORY_LIMIT) {
+		while (messages.stream().mapToInt(message -> countTokens(message.content())).sum() > HISTORY_LIMIT_TOKENS) {
 			var oldest = removeOldest(messages);
 			var summary = modal.summarize(oldest);
 			messages.addFirst(new ChatMessage("user", "[이전 대화 요약]\n" + summary));
@@ -39,7 +40,7 @@ class ChatHistory {
 	}
 
 	private List<ChatMessage> removeOldest(List<ChatMessage> messages) {
-		int remaining = HISTORY_LIMIT - RECENT_TOKENS;
+		int remaining = HISTORY_LIMIT_TOKENS - RECENT_TOKENS;
 		var oldest = new ArrayList<ChatMessage>();
 		var iterator = messages.listIterator();
 		while (remaining > 0 && iterator.hasNext()) {

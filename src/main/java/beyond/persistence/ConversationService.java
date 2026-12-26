@@ -28,6 +28,10 @@ import org.springframework.util.Assert;
 @Transactional
 public class ConversationService {
 
+	private static final int MAX_TITLE_CODE_POINTS = 200;
+
+	private static final int MAX_NAME_CODE_POINTS = 255;
+
 	private final MemberRepository members;
 
 	private final ConversationRepository conversations;
@@ -41,7 +45,7 @@ public class ConversationService {
 	private final SummaryRepository summaries;
 
 	public Long create(Long memberId, String title) {
-		requireName(title, 200);
+		requireName(title, MAX_TITLE_CODE_POINTS);
 		requireActive(memberId);
 		return conversations.save(new Conversation(memberId, title, Instant.now())).getConversationId();
 	}
@@ -72,10 +76,14 @@ public class ConversationService {
 	}
 
 	@Transactional(propagation = Propagation.REQUIRES_NEW)
-	public Attempt begin(Long memberId, Long conversationId, Question question, String model, ProviderType provider) {
+	public Attempt begin(Long memberId, Long conversationId, Long expectedHeadId, Question question, String model,
+			ProviderType provider) {
 		validateInput(question, model, provider);
 		requireContent(question);
 		Conversation conversation = lock(memberId, conversationId);
+		if (!Objects.equals(expectedHeadId, conversation.getCurrentTurnId())) {
+			throw new StaleConversationException();
+		}
 		return start(conversation, history(conversation), question, model, provider, RequestType.CHAT, Set.of());
 	}
 
@@ -90,7 +98,9 @@ public class ConversationService {
 		Assert.isTrue(removed.size() == removedAttachmentIds.size(), "같은 첨부를 여러 번 제거할 수 없습니다.");
 
 		Conversation conversation = lock(memberId, conversationId);
-		Assert.isTrue(targetTurnId.equals(conversation.getCurrentTurnId()), "마지막 질문만 수정할 수 있습니다.");
+		if (!targetTurnId.equals(conversation.getCurrentTurnId())) {
+			throw new StaleRevisionTargetException("마지막 질문만 수정할 수 있습니다.");
+		}
 		List<Turn> path = history(conversation).turns();
 		List<Turn> previous = path.subList(0, path.size() - 1);
 		History context = new History(previous.isEmpty() ? null : previous.getLast().id(), previous);
@@ -116,10 +126,10 @@ public class ConversationService {
 		Assert.notNull(question, "질문이 필요합니다.");
 		requireText(question.text());
 		for (FileInput file : question.files()) {
-			requireName(file.name(), 255);
+			requireName(file.name(), MAX_NAME_CODE_POINTS);
 			requireText(file.content());
 		}
-		requireName(model, 255);
+		requireName(model, MAX_NAME_CODE_POINTS);
 		Assert.notNull(provider, "추론 공급자가 필요합니다.");
 	}
 
@@ -136,10 +146,19 @@ public class ConversationService {
 
 	@Transactional(propagation = Propagation.REQUIRES_NEW)
 	public RequestStatus complete(Attempt attempt, String answer, int tokenCount, long durationMs) {
+		return finishSuccess(attempt, answer, tokenCount, durationMs).status();
+	}
+
+	@Transactional(propagation = Propagation.REQUIRES_NEW)
+	public Completion completeTurn(Attempt attempt, String answer, int tokenCount, long durationMs) {
+		return finishSuccess(attempt, answer, tokenCount, durationMs);
+	}
+
+	private Completion finishSuccess(Attempt attempt, String answer, int tokenCount, long durationMs) {
 		requireText(answer);
 		Assert.hasText(answer, "답변이 필요합니다.");
 		Assert.isTrue(tokenCount >= 0, "턴 토큰 수는 음수일 수 없습니다.");
-		return finish(attempt, RequestStatus.SUCCESS, answer, tokenCount, durationMs);
+		return finishTurn(attempt, RequestStatus.SUCCESS, answer, tokenCount, durationMs);
 	}
 
 	@Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -147,10 +166,10 @@ public class ConversationService {
 		Assert.isTrue(
 				status == RequestStatus.FAILED || status == RequestStatus.CANCELLED || status == RequestStatus.TIMEOUT,
 				"실패, 취소 또는 시간 초과 상태가 필요합니다.");
-		return finish(attempt, status, null, 0, durationMs);
+		return finishTurn(attempt, status, null, 0, durationMs).status();
 	}
 
-	private RequestStatus finish(Attempt attempt, RequestStatus status, String answer, int tokenCount,
+	private Completion finishTurn(Attempt attempt, RequestStatus status, String answer, int tokenCount,
 			long durationMs) {
 		Assert.notNull(attempt, "추론 시도가 필요합니다.");
 		Assert.isTrue(durationMs >= 0, "소요 시간은 음수일 수 없습니다.");
@@ -160,32 +179,31 @@ public class ConversationService {
 			.lockOwnedAttempt(attempt.memberId, attempt.conversationId, attempt.requestId)
 			.orElseThrow();
 		if (request.getRequestStatus() != RequestStatus.PROCESSING) {
-			return request.getRequestStatus();
+			return new Completion(request.getRequestStatus(), null);
 		}
 		Instant now = Instant.now();
 		// 벽시계가 역행해도 측정한 소요 시간은 유지하고 DB 종료 시각만 보정한다.
 		Instant completedAt = now.isBefore(request.getRequestedAt()) ? request.getRequestedAt() : now;
 		if (status != RequestStatus.SUCCESS) {
 			request.fail(status, durationMs, completedAt);
+			return new Completion(request.getRequestStatus(), null);
 		}
-		else if (conversation == null || !attempt.matches(conversation)
+		if (conversation == null || !attempt.matches(conversation)
 				|| !members.existsByMemberIdAndMemberStatus(attempt.memberId, MemberStatus.ACTIVE)) {
 			request.fail(RequestStatus.CANCELLED, durationMs, completedAt);
+			return new Completion(request.getRequestStatus(), null);
 		}
-		else {
-			boolean revision = request.getRequestType() == RequestType.REGENERATE;
-			ChatTurn turn = saveTurn(attempt, revision, answer, now);
-			request.completeChat(turn, tokenCount, durationMs, completedAt);
-			conversation.moveHeadTo(turn, now);
-			if (revision) {
-				summaries.deleteEndingAtWithAncestors(attempt.memberId, attempt.conversationId,
-						List.of(attempt.headId));
-			}
+		boolean revision = request.getRequestType() == RequestType.REGENERATE;
+		SavedTurn saved = saveTurn(attempt, revision, answer, now);
+		request.completeChat(saved.turn(), tokenCount, durationMs, completedAt);
+		conversation.moveHeadTo(saved.turn(), now);
+		if (revision) {
+			summaries.deleteEndingAtWithAncestors(attempt.memberId, attempt.conversationId, List.of(attempt.headId));
 		}
-		return request.getRequestStatus();
+		return new Completion(request.getRequestStatus(), saved.display());
 	}
 
-	private ChatTurn saveTurn(Attempt attempt, boolean revision, String answer, Instant now) {
+	private SavedTurn saveTurn(Attempt attempt, boolean revision, String answer, Instant now) {
 		if (!attempt.removed.isEmpty()) {
 			List<Attachment> removed = attachments.findHeadAttachments(attempt.memberId, attempt.conversationId)
 				.stream()
@@ -196,11 +214,18 @@ public class ConversationService {
 		}
 		ChatTurn turn = turns.save(new ChatTurn(attempt.conversationId, attempt.history.headId(),
 				revision ? attempt.headId : null, attempt.question.text(), answer, now));
+		List<DisplayFile> savedFiles = new ArrayList<>(attempt.question.files().size());
 		int order = 1;
 		for (FileInput file : attempt.question.files()) {
-			attachments.save(new Attachment(turn.getChatTurnId(), file.name(), file.content(), order++, now));
+			Attachment saved = attachments
+				.save(new Attachment(turn.getChatTurnId(), file.name(), file.content(), order++, now));
+			savedFiles.add(new DisplayFile(saved.getAttachmentId(), saved.getFileName()));
 		}
-		return turn;
+		return new SavedTurn(turn,
+				new DisplayTurn(turn.getChatTurnId(), turn.getQuestionContent(), turn.getAnswerContent(), savedFiles));
+	}
+
+	private record SavedTurn(ChatTurn turn, DisplayTurn display) {
 	}
 
 	public void deleteFrom(Long memberId, Long conversationId, Long expectedHeadId, Long firstDeletedTurnId) {
@@ -290,7 +315,7 @@ public class ConversationService {
 	}
 
 	private static void requireText(String text) {
-		Assert.isTrue(text != null && text.indexOf(0) < 0, "저장할 수 없는 텍스트입니다.");
+		Assert.isTrue(text != null && text.indexOf('\0') < 0, "저장할 수 없는 텍스트입니다.");
 	}
 
 	public record FileInput(String name, String content) {
@@ -374,6 +399,31 @@ public class ConversationService {
 
 		public Transcript {
 			turns = List.copyOf(turns);
+		}
+
+	}
+
+	public record Completion(RequestStatus status, DisplayTurn turn) {
+
+		@Override
+		public String toString() {
+			return "Completion";
+		}
+
+	}
+
+	public static final class StaleConversationException extends RuntimeException {
+
+		private static final long serialVersionUID = 1L;
+
+	}
+
+	public static final class StaleRevisionTargetException extends IllegalArgumentException {
+
+		private static final long serialVersionUID = 1L;
+
+		StaleRevisionTargetException(String message) {
+			super(message);
 		}
 
 	}

@@ -84,7 +84,7 @@ docker compose up -d --wait
 
 [로컬 DB 초기 구성과 권한 검사](docs/database/local-setup.md)에 따라 신규 DB는 계정 생성 → Flyway 실행 → 업무 권한 부여 순서로 준비합니다. 이미 구성한 DB는 검사만 실행할 수 있습니다.
 
-기본 실행은 DB 없이 HTTP 세션을 사용합니다. `db` 프로필에서는 기동 시 Flyway가 [V1](src/main/resources/db/migration/V1__create_chat_schema.sql)을 적용하고 `beyond.flyway_schema_history`에 기록합니다. 이어서 Hibernate가 업무 테이블 6개의 JPA 매핑을 검증합니다. 두 모드 모두 채팅은 HTTP 세션에 저장합니다.
+기본 실행은 DB 없이 HTTP 세션을 사용합니다. `db` 프로필에서는 기동 시 Flyway가 [V1](src/main/resources/db/migration/V1__create_chat_schema.sql)을 적용하고 `beyond.flyway_schema_history`에 기록합니다. 이어서 Hibernate가 업무 테이블 6개의 JPA 매핑을 검증하며, `beyond.member` 회원 인증 세션으로 대화를 PostgreSQL에 저장합니다.
 
 신규 개발 DB에 연결할 때는 `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`를 설정합니다. [계정 분리](docs/database/standards/access.md) 시 `SPRING_FLYWAY_USER`와 `SPRING_FLYWAY_PASSWORD`에 마이그레이션 계정을 지정합니다. 이 계정이 `beyond` 스키마를 소유하거나 생성할 수 있어야 합니다. 기존 테이블이 있는 DB는 이력과 구조를 대조한 뒤 별도로 전환합니다.
 

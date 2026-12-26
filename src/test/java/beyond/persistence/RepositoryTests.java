@@ -25,36 +25,65 @@ class RepositoryTests {
 
 	private static final Instant NOW = Instant.parse("2026-01-01T00:00:00Z");
 
-	@Autowired
-	private EntityManager entityManager;
+	private final EntityManager entityManager;
 
-	@Autowired
-	private MemberRepository members;
+	private final MemberRepository members;
 
-	@Autowired
-	private ConversationRepository conversations;
+	private final ConversationRepository conversations;
 
-	@Autowired
-	private ChatTurnRepository turns;
+	private final ChatTurnRepository turns;
 
-	@Autowired
-	private AttachmentRepository attachments;
+	private final AttachmentRepository attachments;
 
-	@Autowired
-	private SummaryRepository summaries;
+	private final SummaryRepository summaries;
 
-	@Autowired
-	private InferenceRequestRepository requests;
+	private final InferenceRequestRepository requests;
 
 	private Long memberId;
 
 	private Long conversationId;
+
+	@Autowired
+	RepositoryTests(EntityManager entityManager, MemberRepository members, ConversationRepository conversations,
+			ChatTurnRepository turns, AttachmentRepository attachments, SummaryRepository summaries,
+			InferenceRequestRepository requests) {
+		this.entityManager = entityManager;
+		this.members = members;
+		this.conversations = conversations;
+		this.turns = turns;
+		this.attachments = attachments;
+		this.summaries = summaries;
+		this.requests = requests;
+	}
 
 	@BeforeEach
 	void createConversation() {
 		memberId = members.save(new Member("repository-test", "dummy", "테스트", NOW)).getMemberId();
 		conversationId = conversations.save(new Conversation(memberId, "테스트 대화", NOW)).getConversationId();
 		reload();
+	}
+
+	@Test
+	void recordsOnlyActiveLoginWithoutOverwritingMemberChanges() {
+		entityManager
+			.createNativeQuery(
+					"UPDATE beyond.member SET member_name = '변경', password_hash = 'changed' WHERE member_id = ?1")
+			.setParameter(1, memberId)
+			.executeUpdate();
+		Instant login = NOW.plusSeconds(1);
+		assertThat(members.recordLogin(memberId, Member.MemberStatus.ACTIVE, login)).isOne();
+		entityManager.createNativeQuery("UPDATE beyond.member SET member_status = 'LOCKED' WHERE member_id = ?1")
+			.setParameter(1, memberId)
+			.executeUpdate();
+		assertThat(members.recordLogin(memberId, Member.MemberStatus.ACTIVE, login.plusSeconds(1))).isZero();
+
+		entityManager.clear();
+		Member saved = entityManager.find(Member.class, memberId);
+		assertThat(saved.getMemberStatus()).isEqualTo(Member.MemberStatus.LOCKED);
+		assertThat(saved.getMemberName()).isEqualTo("변경");
+		assertThat(saved.getPasswordHash()).isEqualTo("changed");
+		assertThat(saved.getLastLoginAt()).isEqualTo(login);
+		assertThat(saved.getUpdatedAt()).isEqualTo(login);
 	}
 
 	@Test

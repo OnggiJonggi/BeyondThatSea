@@ -109,7 +109,10 @@ export function gpuControl(port, launch, inspectGpu, idleMs = 10 * 60_000) {
       if (state !== 'on') {
         return send(503)
       }
-      if (req.url === '/api/chat' && req.method === 'POST') {
+      if (
+        req.method === 'POST' &&
+        ['/api/chat', '/api/chat/revise'].includes(req.url.split('?')[0])
+      ) {
         expireAfter(idleMs)
       }
       return next()

@@ -4,7 +4,7 @@ import { test } from 'node:test'
 
 import { gpuControl } from './control.mjs'
 
-async function fixture(inspect = async () => 0) {
+async function fixture(inspect = async () => 0, idleMs = 10) {
   let launches = 0
   const child = new EventEmitter()
   child.stdin = {
@@ -18,7 +18,7 @@ async function fixture(inspect = async () => 0) {
     return child
   }
 
-  const { handle } = gpuControl(5173, launch, inspect, 10)
+  const { handle } = gpuControl(5173, launch, inspect, idleMs)
 
   function call(url = '/__dev/gpu', headers = {}, method = 'POST') {
     const req = {
@@ -131,4 +131,18 @@ test('유휴 시간이 지나면 입력을 닫고 종료 확인 전까지 재기
   child.emit('close', 1)
   assert.equal(state(), 'unverified')
   assert.equal(call('/__dev/gpu/start').code, 409)
+})
+
+test('마지막 질문 수정도 일반 질문처럼 자동 종료 시각을 연장한다', async t => {
+  let now = 0
+  t.mock.method(Date, 'now', () => now)
+  const { call, child, status } = await fixture(undefined, 600_000)
+  call('/__dev/gpu/start')
+  child.emit('ready')
+  now = 599_000
+  call('/api/session', {}, 'GET')
+  assert.equal(status().remainingSeconds, 1)
+  assert.equal(call('/api/chat/revise').code, 200)
+  assert.equal(status().remainingSeconds, 600)
+  call('/__dev/gpu/stop')
 })

@@ -1,7 +1,9 @@
 """실제 Modal 호출과 인증 정보 없이 기동과 종료 흐름을 검증한다."""
 
+import subprocess
 from contextlib import nullcontext, redirect_stderr, redirect_stdout
 from io import StringIO
+from pathlib import Path
 from threading import Event
 from unittest import TestCase, main
 from unittest.mock import Mock, patch
@@ -9,6 +11,7 @@ from urllib.request import Request
 
 import app
 import dev
+import run
 
 
 class SnapshotTests(TestCase):
@@ -133,6 +136,121 @@ class LifecycleTests(TestCase):
             dev.HealthRedirect().redirect_request(
                 request, None, 303, "", {}, "https://other.invalid/health?id=1"
             )
+
+
+class SpringServerTests(TestCase):
+    def _mock_tokens(self, events: list[str]) -> tuple[Mock, Mock]:
+        token = Mock(token_id="tok-1", token_secret="secret-1")
+        tokens = Mock()
+        tokens.create.return_value = token
+        tokens.list.return_value = []
+        tokens.delete.side_effect = lambda token_id: events.append(
+            f"delete:{token_id}"
+        )
+        return tokens, token
+
+    def _mock_process(
+        self, events: list[str], *, timeout_on_terminate: bool = False
+    ) -> Mock:
+        process = Mock()
+        process.poll.return_value = None
+        process.terminate.side_effect = lambda: events.append("terminate")
+
+        def wait(timeout: int | None = None) -> int:
+            if timeout_on_terminate and timeout is not None:
+                events.append("wait_timeout")
+                raise subprocess.TimeoutExpired(cmd="java", timeout=timeout)
+            events.append("wait")
+            return 0
+
+        process.wait.side_effect = wait
+        process.kill.side_effect = lambda: events.append("kill")
+        return process
+
+    def test_normal_exit_stops_spring_before_deleting_proxy_token(self) -> None:
+        events: list[str] = []
+        tokens, token = self._mock_tokens(events)
+        process = self._mock_process(events)
+        output = StringIO()
+        with (
+            patch.object(
+                run.modal.Workspace,
+                "from_context",
+                return_value=Mock(proxy_tokens=tokens),
+            ),
+            patch.object(run, "check_proxy"),
+            patch.object(run.subprocess, "Popen", return_value=process),
+            patch.object(run, "wait_for_spring"),
+            redirect_stdout(output),
+        ):
+            with run.spring_server(Path("app.jar"), "https://example.invalid") as pair:
+                self.assertEqual(pair, (process, token))
+                events.append("yielded")
+
+        self.assertEqual(events, ["yielded", "terminate", "wait", "delete:tok-1"])
+        self.assertNotIn("secret-1", output.getvalue())
+
+    def test_exception_exit_stops_spring_before_deleting_proxy_token(self) -> None:
+        events: list[str] = []
+        tokens, _ = self._mock_tokens(events)
+        process = self._mock_process(events)
+        with (
+            patch.object(
+                run.modal.Workspace,
+                "from_context",
+                return_value=Mock(proxy_tokens=tokens),
+            ),
+            patch.object(run, "check_proxy"),
+            patch.object(run.subprocess, "Popen", return_value=process),
+            patch.object(run, "wait_for_spring"),
+            redirect_stdout(StringIO()),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "boom"):
+                with run.spring_server(Path("app.jar"), "https://example.invalid"):
+                    events.append("raising")
+                    raise RuntimeError("boom")
+
+        self.assertEqual(events, ["raising", "terminate", "wait", "delete:tok-1"])
+
+    def test_terminate_timeout_kills_spring_before_deleting_proxy_token(self) -> None:
+        events: list[str] = []
+        tokens, _ = self._mock_tokens(events)
+        process = self._mock_process(events, timeout_on_terminate=True)
+        with (
+            patch.object(
+                run.modal.Workspace,
+                "from_context",
+                return_value=Mock(proxy_tokens=tokens),
+            ),
+            patch.object(run, "check_proxy"),
+            patch.object(run.subprocess, "Popen", return_value=process),
+            patch.object(run, "wait_for_spring"),
+            redirect_stdout(StringIO()),
+        ):
+            with run.spring_server(Path("app.jar"), "https://example.invalid"):
+                pass
+
+        self.assertEqual(
+            events, ["terminate", "wait_timeout", "kill", "wait", "delete:tok-1"]
+        )
+
+    def test_startup_failure_still_deletes_proxy_token(self) -> None:
+        events: list[str] = []
+        tokens, _ = self._mock_tokens(events)
+        with (
+            patch.object(
+                run.modal.Workspace,
+                "from_context",
+                return_value=Mock(proxy_tokens=tokens),
+            ),
+            patch.object(run, "check_proxy", side_effect=RuntimeError("proxy failed")),
+            redirect_stdout(StringIO()),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "proxy failed"):
+                with run.spring_server(Path("app.jar"), "https://example.invalid"):
+                    pass
+
+        self.assertEqual(events, ["delete:tok-1"])
 
 
 if __name__ == "__main__":

@@ -18,3 +18,4 @@
 | 0003 | [외부 GPU 서비스 선택 (Modal)](0003-external-gpu-service-selection.md) | 확정 | 간헐적 파일럿 트래픽을 위한 유휴 비용 0원·월 30달러 크레딧 기준 Modal 선택과 규모 확대 시 대안 |
 | 0004 | [데이터베이스 선택 (PostgreSQL + pgvector)](0004-database-selection.md) | 확정 | 향후 영속화·사내 문서 검색(RAG) 대응 및 오픈소스 라이선스 기준 PostgreSQL + `pgvector` 채택 |
 | 0005 | [Flyway로 DB 변경 이력 관리](0005-flyway.md) | 확정 | 여러 환경에 버전별 SQL을 순서대로 적용하고 Git에서 변경 이력 검토 |
+| 0006 | [채팅 화면과 서버의 대화 버전 동기화](0006-chat-version.md) | 확정 | 여러 탭에서 대화가 달라지면 추론 전에 요청 거부 및 화면 동기화 |

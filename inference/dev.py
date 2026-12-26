@@ -6,11 +6,13 @@ import subprocess
 import sys
 from threading import Event, Thread
 from time import monotonic, sleep
+from typing import Any
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, build_opener
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 from run import (
     ENVIRONMENT,
+    ProxyToken,
     deployment_id,
     executable_jar,
     prepare,
@@ -23,7 +25,15 @@ from run import (
 class HealthRedirect(HTTPRedirectHandler):
     """인증 헤더 보호를 위해 동일 경로의 Modal 결과 조회만 허용한다."""
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
+    def redirect_request(
+        self,
+        req: Request,
+        fp: Any,
+        code: int,
+        msg: str,
+        headers: Any,
+        newurl: str,
+    ) -> Request | None:
         original = urlsplit(req.full_url)
         target = urlsplit(newurl)
         if code != 303 or target[:3] != original[:3] or not target.query:
@@ -31,7 +41,7 @@ class HealthRedirect(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def monitor(url: str, token, stopped: Event, failed: Event) -> None:
+def monitor(url: str, token: ProxyToken, stopped: Event, failed: Event) -> None:
     request = proxy_request(url.rstrip("/") + "/health", token)
     try:
         opener = build_opener(HealthRedirect())

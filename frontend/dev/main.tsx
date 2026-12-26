@@ -120,6 +120,11 @@ function DevApp() {
     }
   }
 
+  function handleConfirmStart() {
+    confirm.current?.close()
+    void request('/start')
+  }
+
   const toolbar = (
     <div className="gpu" data-state={state}>
       <div>
@@ -129,7 +134,7 @@ function DevApp() {
         {detail && <small>{detail}</small>}
       </div>
       {(canStart || state === 'on' || starting) && (
-        <button disabled={busy} onClick={handlePowerClick}>
+        <button type="button" disabled={busy} onClick={handlePowerClick}>
           {starting ? <LoaderCircle size={15} /> : <Power size={15} />}
           {canStart ? 'L4 켜기' : starting ? '시작 취소' : 'L4 끄기'}
         </button>
@@ -154,13 +159,13 @@ function DevApp() {
           요금이 발생할 수 있습니다.
         </p>
         <div>
-          <button onClick={() => confirm.current?.close()}>취소</button>
+          <button type="button" onClick={() => confirm.current?.close()}>
+            취소
+          </button>
           <button
+            type="button"
             className="primary"
-            onClick={() => {
-              confirm.current?.close()
-              void request('/start')
-            }}
+            onClick={handleConfirmStart}
           >
             실행하기
           </button>

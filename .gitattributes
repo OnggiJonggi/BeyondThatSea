@@ -1,3 +1,4 @@
+* text=auto eol=lf
 /gradlew text eol=lf
 *.bat text eol=crlf
 *.jar binary
@@ -7,6 +8,9 @@
 *.sql text eol=lf
 *.py text eol=lf
 *.toml text eol=lf
+*.md text eol=lf
+*.yml text eol=lf
+*.properties text eol=lf
 frontend/**/*.ts text eol=lf
 frontend/**/*.tsx text eol=lf
 frontend/**/*.mjs text eol=lf
